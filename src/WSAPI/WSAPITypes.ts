@@ -1353,8 +1353,10 @@ export interface TBonus {
 	label_bonus_template_id?: number;
 	/** Lifecycle status; see {@link BonusStatus}. */
 	bonus_status_id?: BonusStatus;
-	/** Template-level display metadata (operator-configured, identical
-	 * across all bonuses from the same template). */
+	/** Template-level display metadata (operator-configured). A `{{amount}}`
+	 * placeholder in `description` / `acknowledge` is already replaced with the
+	 * amount this bonus was given with (dynamic bonuses, jackpot wins), rounded
+	 * to 2 decimals; it is empty when the bonus has no amount. */
 	label_bonus_template_meta_map?: BonusTemplateMetaMap;
 	/** Instance-level display metadata (per-issuance; carries the
 	 * dynamic amount computed at award time). */

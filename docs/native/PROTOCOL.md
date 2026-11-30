@@ -1306,6 +1306,8 @@ No method-specific fields. Send only the common fields (see [Common Message Fiel
 |-------|------|-------------|
 | `bonuses` | [`Bonus[]`](../api/interfaces/Bonus.md) | Array of bonus objects |
 
+Each bonus may carry `activityDetails`, a JSON string. Its `bonus_amount` is the amount the bonus was given with (dynamic bonuses, jackpot wins). Replace a `{{amount}}` placeholder in `labelBonusTemplateMetaMap.description` and `acknowledge` with it, rounded to 2 decimals (empty when there is no amount); the JS SDK does this in `getBonuses()`.
+
 **Example:**
 
 ```json
