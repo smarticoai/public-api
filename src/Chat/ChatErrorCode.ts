@@ -46,4 +46,6 @@ export enum ChatErrorCode {
 	BAD_REQUEST = 19,
 	/** The chat service failed. Try again later. */
 	INTERNAL = 20,
+	/** The spin is not the player's, won no prize, or is too old to share. */
+	PRIZE_NOT_FOUND = 21,
 }

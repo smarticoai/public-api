@@ -299,6 +299,19 @@ export class ChatClient {
 		return { ...x, message: copy(x.message) || null };
 	}
 
+	public async sharePrize(id: number, requestId: string): Promise<ChatSendResult> {
+		const g = await this.ready();
+		if (g) return no(g, { message: null });
+		// the server reads the prize from the spin, so there is nothing to show before it answers
+		const x = await this.call<{ message: ChatMessage }>('POST', `/rooms/${id}/prizes`, { request_id: requestId });
+		const h = this.held.get(id);
+		if (h && x.message) {
+			this.merge(h, [x.message]);
+			this.emitRoom(id);
+		}
+		return { ...x, message: copy(x.message) || null };
+	}
+
 	public markRead(id: number, messageId: number): void {
 		const r = this.rooms.get(id);
 		if (this.gate() || !r || !(messageId > r.last_read_id)) return;

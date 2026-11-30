@@ -313,6 +313,54 @@ export class WSAPIChat extends WSAPIInbox {
 	}
 
 	/**
+	 * Shares a prize the player won in a mini-game into a room, as a message of kind `prize_share`.
+	 *
+	 * @remarks
+	 * **When to offer it**: after a won spin ({@link playMiniGame} answered with a prize that is not a
+	 * `no-prize` slot), list the rooms of {@link chatGetRooms} that have `can_share_prizes` and `can_write`.
+	 * Rooms without `can_share_prizes` refuse the call.
+	 *
+	 * **What happens**: the service reads the prize from the spin itself, so the message always shows what the
+	 * player really won. The stored message is added to the room's `messages` (through the `onUpdate` of
+	 * {@link chatOpenRoom}); `extra` holds the {@link ChatPrizeShare} to draw as a prize card. There is no pending
+	 * copy before the answer.
+	 *
+	 * **Errors** (`err_code`)
+	 *
+	 * | Code | Meaning | What the UI does |
+	 * |---|---|---|
+	 * | `PRIZE_NOT_FOUND` | The spin is not the player's, won nothing, or is too old to share. | Hide the share action for this spin. |
+	 * | `NOT_ENABLED` | The room does not take shared prizes. | Remove the room from the share list. |
+	 * | `READ_ONLY`, `BANNED`, `MUTED` | The player cannot write in the room. | Show `err_message`. |
+	 * | `RATE_LIMITED` | The player writes too fast. | Wait `retry_after_ms`, then allow a retry. |
+	 * | `ROOM_NOT_FOUND`, `NO_ACCESS` | The room is gone or closed to the player. | Refresh the share list. |
+	 * | `NETWORK` | The service did not answer. | "No connection", with a retry. |
+	 *
+	 * **Idempotency**: one spin is shared once per room. Sharing it again answers the first message.
+	 *
+	 * @param params            The room and the spin.
+	 * @param params.room_id    Id of the room.
+	 * @param params.request_id `request_id` of the spin, as {@link playMiniGame} returned it.
+	 *
+	 * @returns Promise resolving to `{ err_code, err_message, message, retry_after_ms? }`. `message` is the
+	 *          stored message, or `null` when it was not stored.
+	 *
+	 * @example
+	 * ```ts
+	 * const spin = await window._smartico.api.playMiniGame(7);
+	 * const r = await window._smartico.api.chatSharePrize({ room_id: 12, request_id: spin.request_id });
+	 * if (r.err_code === 0) {
+	 *   console.log('[smartico] prize shared as message', r.message?.id, '— draw it from message.extra');
+	 * } else {
+	 *   console.error('[smartico] prize not shared, code', r.err_code, '— show:', r.err_message);
+	 * }
+	 * ```
+	 */
+	public chatSharePrize({ room_id, request_id }: { room_id: number; request_id: string }): Promise<ChatSendResult> {
+		return this.api.chat().sharePrize(room_id, request_id);
+	}
+
+	/**
 	 * Tells the service that the player has read the room up to a message. The unread count of the room drops
 	 * in every tab of the player, through the `onUpdate` of {@link chatGetRooms}.
 	 *

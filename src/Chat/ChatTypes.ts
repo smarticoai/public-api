@@ -34,12 +34,26 @@ export interface ChatMessage {
 	status: 'visible' | 'removed';
 	/** Echo of the id the sender's tab gave the message, so it can match its pending copy. Use it as the key of a pending message: its `id` is `0`. */
 	client_msg_id?: string;
-	/** Data specific to `kind` (for example a shared prize), passed through as is. */
-	extra?: object;
+	/** With `kind: 'prize_share'`: the prize the author shared. */
+	extra?: ChatPrizeShare;
 	/** Set by the SDK only: the message is shown but not confirmed by the service yet. */
 	pending?: boolean;
 	/** Set by the SDK only: sending failed with this code. */
 	failed?: ChatErrorCode;
+}
+
+/** A mini-game prize shared into a room (`extra` of a `prize_share` message). Texts are in the sharer's language. */
+export interface ChatPrizeShare {
+	/** Id of the mini-game. */
+	saw_template_id: number;
+	/** Name of the mini-game. */
+	game_name: string;
+	/** Id of the prize. */
+	prize_id: number;
+	/** Name of the prize. */
+	prize_name: string;
+	/** Image of the prize, or null. */
+	prize_image_url: string | null;
 }
 
 /** One room as the current player sees it. */
@@ -63,6 +77,8 @@ export interface ChatRoom {
 	my_note: string | null;
 	/** Role, mute and the room's write mode in one flag. */
 	can_write: boolean;
+	/** Players can share a mini-game prize into this room. Absent when they cannot. */
+	can_share_prizes?: boolean;
 	/** Players who view this room now. */
 	online_count: number;
 	/** Capped at 99. */
