@@ -643,11 +643,12 @@ class SmarticoAPI {
 		force_language?: string,
 		is_visitor_mode: boolean = false,
 		saw_template_ids?: number[],
+		only_visible?: boolean,
 	): Promise<SAWGetTemplatesResponse> {
 		const message = this.buildMessage<SAWGetTemplatesRequest, SAWGetTemplatesResponse>(
 			user_ext_id,
 			ClassId.SAW_GET_SPINS_REQUEST,
-			{ is_visitor_mode, ...(saw_template_ids?.length ? { saw_template_ids } : {}) },
+			{ is_visitor_mode, ...(saw_template_ids?.length ? { saw_template_ids } : {}), ...(only_visible ? { only_visible } : {}) },
 		);
 
 		const response = await this.send<SAWGetTemplatesResponse>(message, ClassId.SAW_GET_SPINS_RESPONSE, force_language);
@@ -697,8 +698,8 @@ class SmarticoAPI {
 		return response;
 	}
 
-	public async sawGetTemplatesT(user_ext_id: string, saw_template_ids?: number[]): Promise<TMiniGameTemplate[]> {
-		const templates = (await this.sawGetTemplates(user_ext_id, undefined, false, saw_template_ids)).templates ?? [];
+	public async sawGetTemplatesT(user_ext_id: string, saw_template_ids?: number[], only_visible?: boolean): Promise<TMiniGameTemplate[]> {
+		const templates = (await this.sawGetTemplates(user_ext_id, undefined, false, saw_template_ids, only_visible)).templates ?? [];
 		// a server without saw_template_ids support sends the full list
 		return SAWTemplatesTransform(saw_template_ids?.length ? templates.filter((t) => saw_template_ids.includes(t.saw_template_id)) : templates);
 	}

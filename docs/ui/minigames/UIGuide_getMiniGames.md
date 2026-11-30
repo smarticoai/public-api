@@ -7,9 +7,10 @@
 - Templates carry per-user state (`spin_count`,
   `next_available_spin_ts`, `jackpot_current`) — these update via
   `onUpdate` after any spin / acknowledge / server-pushed grant.
-- The list is NOT filtered by spin availability — apply
+- By default the list is NOT filtered by spin availability — apply
   `visibile_when_can_spin` client-side to hide templates the user
-  can't currently play.
+  can't currently play, or pass `only_visible: true` to have the
+  server leave them out.
 - Visitor mode supported.
 
 ## List view organization
@@ -25,6 +26,12 @@ Client-side visibility filter:
 const visible = games.filter(g =>
   !g.visibile_when_can_spin || (g.spin_count && g.spin_count > 0)
 );
+```
+
+Or ask the server for the lobby games only (smaller response):
+
+```ts
+const games = await window._smartico.api.getMiniGames({ only_visible: true });
 ```
 
 `visibile_when_can_spin` is operator-configured per template. When
@@ -198,6 +205,9 @@ the Play CTA when the timestamp passes.
   `getMiniGames({ saw_template_ids: [818] })`. It is always fetched
   from the server, not cached, and takes no `onUpdate`. A game the
   user can't see is missing from the result.
+- A lobby needs only the games it shows: `getMiniGames({ only_visible: true })`
+  leaves out the hidden games, and the `onUpdate` reloads keep the
+  same filter.
 - `onUpdate` makes the SDK reload the full list after every spin,
   acknowledge and spins push. Subscribe only while the lobby is shown.
 - Diff snapshots in `onUpdate` to detect jackpot / spin-count

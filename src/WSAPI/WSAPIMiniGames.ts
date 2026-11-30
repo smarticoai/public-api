@@ -14,6 +14,9 @@ import { WSAPIRaffles } from './WSAPIRaffles';
 
 /** @group MiniGames */
 export class WSAPIMiniGames extends WSAPIRaffles {
+	// only_visible of the last full-list call: the cached list and the onUpdate reloads use it
+	private sawOnlyVisible = false;
+
 	/**
 	 * Returns all mini-game templates ("SAW" = Spin And Win — the
 	 * umbrella term for wheel-spin, scratch-card, lootbox, gift-box,
@@ -23,10 +26,12 @@ export class WSAPIMiniGames extends WSAPIRaffles {
 	 * `spin_count` changes, jackpot grows, a manual spin is issued, or
 	 * a spin response lands.
 	 *
-	 * The list is NOT filtered by spin availability — every configured
-	 * template is returned, including ones the user cannot currently
-	 * play. The `visibile_when_can_spin` flag on each template hints
-	 * which to hide in a default lobby view (consumer-side filter).
+	 * By default the list is NOT filtered by spin availability — every
+	 * configured template is returned, including ones the user cannot
+	 * currently play. The `visibile_when_can_spin` flag on each template
+	 * hints which to hide in a default lobby view (consumer-side filter).
+	 * Pass `only_visible: true` to have that filter applied before the
+	 * list is sent: a much smaller response for a lobby.
 	 *
 	 * @remarks
 	 * **Subscription model (`onUpdate`)**
@@ -86,7 +91,8 @@ export class WSAPIMiniGames extends WSAPIRaffles {
 	 * drive an "X prizes left" scarcity UI.
 	 *
 	 * **Cache TTL**: the SDK caches the response for 30 seconds. Cache
-	 * is fully cleared on login / logout.
+	 * is fully cleared on login / logout. A call with a different
+	 * `only_visible` value than the previous one fetches a fresh list.
 	 *
 	 * **Idempotency / Side effects**: safe. Read-only.
 	 *
@@ -106,6 +112,16 @@ export class WSAPIMiniGames extends WSAPIRaffles {
 	 *                            a game the user can't see is missing from the
 	 *                            result. Always fetched from the server (no
 	 *                            cache) and `onUpdate` is ignored.
+	 * @param params.only_visible Optional. Leave out the games a lobby
+	 *                            hides: games shown only from a flow, and
+	 *                            `visibile_when_can_spin` games the user
+	 *                            can't play (no spins left, or a points /
+	 *                            gems / diamonds cost above the balance).
+	 *                            The `onUpdate` refreshes use the value of
+	 *                            the last call, so a game drops out of the
+	 *                            refreshed list once the user can't play
+	 *                            it. Use the same value in all calls.
+	 *                            With `saw_template_ids`, both filters apply.
 	 * @param params.onUpdate     Callback invoked with the full refreshed
 	 *                            template array after any spin-count
 	 *                            change, spin response, or acknowledge
@@ -127,6 +143,9 @@ export class WSAPIMiniGames extends WSAPIRaffles {
 	 *   !g.visibile_when_can_spin || (g.spin_count && g.spin_count > 0)
 	 * );
 	 *
+	 * // Or let the server leave out the hidden games (smaller response).
+	 * const lobby = await window._smartico.api.getMiniGames({ only_visible: true });
+	 *
 	 * for (const g of visible) {
 	 *   console.log('[smartico] render game card', g.id, '—', g.name,
 	 *     '— type:', g.saw_game_type,
@@ -142,20 +161,31 @@ export class WSAPIMiniGames extends WSAPIRaffles {
 	public async getMiniGames({
 		onUpdate,
 		saw_template_ids,
-	}: { onUpdate?: (data: TMiniGameTemplate[]) => void; saw_template_ids?: number[] } = {}): Promise<TMiniGameTemplate[]> {
+		only_visible,
+	}: { onUpdate?: (data: TMiniGameTemplate[]) => void; saw_template_ids?: number[]; only_visible?: boolean } = {}): Promise<TMiniGameTemplate[]> {
 		if (saw_template_ids !== undefined && saw_template_ids !== null) {
 			const ids = (Array.isArray(saw_template_ids) ? saw_template_ids : [saw_template_ids])
 				.map((id) => Number(id))
 				.filter((id, i, all) => Number.isInteger(id) && id > 0 && all.indexOf(id) === i);
 			// only these games: always asked from the server, not cached, no onUpdate subscription
-			return ids.length ? this.api.sawGetTemplatesT(this.userExtId, ids) : [];
+			return ids.length ? this.api.sawGetTemplatesT(this.userExtId, ids, only_visible) : [];
 		}
 
 		if (typeof onUpdate === 'function') {
 			this.onUpdateCallback.set(onUpdateContextKey.Saw, onUpdate);
 		}
 
-		return OCache.use(onUpdateContextKey.Saw, ECacheContext.WSAPI, () => this.api.sawGetTemplatesT(this.userExtId), CACHE_DATA_SEC);
+		if (!!only_visible !== this.sawOnlyVisible) {
+			this.sawOnlyVisible = !!only_visible;
+			OCache.clear(ECacheContext.WSAPI, onUpdateContextKey.Saw);
+		}
+
+		return OCache.use(
+			onUpdateContextKey.Saw,
+			ECacheContext.WSAPI,
+			() => this.api.sawGetTemplatesT(this.userExtId, undefined, this.sawOnlyVisible),
+			CACHE_DATA_SEC,
+		);
 	}
 
 	/**
@@ -759,7 +789,7 @@ export class WSAPIMiniGames extends WSAPIRaffles {
 			OCache.clear(ECacheContext.WSAPI, onUpdateContextKey.Saw);
 			return;
 		}
-		const updatedTemplates = await this.api.sawGetTemplatesT(this.userExtId);
+		const updatedTemplates = await this.api.sawGetTemplatesT(this.userExtId, undefined, this.sawOnlyVisible);
 		this.updateEntity(onUpdateContextKey.Saw, updatedTemplates);
 	}
 }
