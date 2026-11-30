@@ -225,12 +225,26 @@ export interface ChatMembersResult extends ChatResult {
 	more: boolean;
 }
 
+/**
+ * How the chat sits on the page (label setting CHAT_LAYOUT `mode`): `bubble` a bubble with a panel above it, `heads`
+ * the bubble with the busiest rooms as heads above it, `drawer` a tab on the side edge with a full-height drawer and a
+ * rail of rooms, `dock` a bar at the bottom that opens upwards, `quick` the bubble with new messages as cards above it
+ * that take a reaction or a reply without opening the chat.
+ */
+export type ChatUiMode = 'bubble' | 'heads' | 'drawer' | 'dock' | 'quick';
+
 /** State of the chat window, kept by the page script. */
 export interface ChatUiState {
 	open: boolean;
 	target: ChatTarget | null;
 	/** Grows on every open. */
 	seq: number;
+	/** The bubble and the window widget draw this mode. Missing from a page script older than the modes. */
+	mode?: ChatUiMode;
+	/** The corner the bubble is placed by: `b`/`t` bottom or top, `r`/`l` right or left. */
+	corner?: 'br' | 'bl' | 'tr' | 'tl';
+	/** The bubble is in the operator's own `#smartico-chat-bubble` element: no drawer tab or dock bar, the round look. */
+	inline?: boolean;
 }
 
 /** `window._smartico.chat`: opens and closes the chat window. The chat data methods are on `_smartico.api`. */
