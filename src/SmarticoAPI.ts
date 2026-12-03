@@ -1746,11 +1746,12 @@ class SmarticoAPI {
 						? {
 								// the env's chat host; a value only where a local dev build of the tracker stands in for it
 								// (window._smartico_chat_dev), so a local chat server can be tested
+								// the env from the tracker's full key: this.label_api_key is cut to 36 characters, without the env
 								api_url:
 									t.getLabelSetting(PublicLabelSettings.CHAT_API_URL) ||
-									CHAT_API_URL.replace('{ENV_ID}', SmarticoAPI.getEnvDnsSuffix(this.label_api_key)),
+									CHAT_API_URL.replace('{ENV_ID}', SmarticoAPI.getEnvDnsSuffix(t.label_api_key)),
 								enabled:
-									CHAT_BETA_ENV_IDS.indexOf(SmarticoAPI.getEnvId(this.label_api_key)) !== -1 &&
+									CHAT_BETA_ENV_IDS.indexOf(SmarticoAPI.getEnvId(t.label_api_key)) !== -1 &&
 									String(t.getLabelSetting(PublicLabelSettings.CHAT_ENABLED)) === 'true',
 								label_key: this.label_api_key,
 								brand_key: this.brand_api_key || t.params?.brand_key,
@@ -1763,6 +1764,17 @@ class SmarticoAPI {
 			);
 		}
 		return this.chatClient;
+	}
+
+	/**
+	 * Ends the chat of this instance at once (the stream, its timers, its subscriptions). The tracker calls it before
+	 * it drops the API in `_smartico.clear()`, or a new `init()` would open a second stream in the same tab.
+	 *
+	 * @hidden
+	 */
+	public chatDispose(): void {
+		if (this.chatClient) this.chatClient.dispose();
+		this.chatClient = undefined;
 	}
 
 	public async getRelatedItemsForGame(user_ext_id: string, related_game_id: string,): Promise<GetRelatedAchTourResponse> {

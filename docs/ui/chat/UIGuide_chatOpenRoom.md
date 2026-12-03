@@ -27,8 +27,9 @@
 
 `me` comes from `chatGetStatus()`. Unknown `kind` values from a newer service: render like `text`.
 
-Use `id` as the list key for stored messages and `client_msg_id` for pending and failed ones. A message that
-changed (removed, restored) is a new object, so a reference check is enough to skip unchanged rows.
+Use `id` as the list key for stored messages and `client_msg_id` for pending and failed ones. Every update is a
+full copy, so every message is a new object each time: a reference check does not find the unchanged rows. To skip
+them, compare `id`, `status` and `text` of a row with what it showed before.
 
 ## The composer
 

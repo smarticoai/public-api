@@ -4,6 +4,21 @@ type Page = { messages: ChatMessage[]; more: boolean };
 
 const DB = 'smartico-chat';
 const STORE = 'dm';
+/** Set when a message was kept: a page that never kept one does not open (and so create) the database to clear it. */
+const USED = 'smartico-chat-dm';
+/** Kept per private chat: the newest this many, none older than MAX_DAYS. */
+const MAX_ROWS = 1000;
+const MAX_DAYS = 90;
+/** A room is trimmed at most once in this time: a trim reads every message the browser keeps of it. */
+const TRIM_MS = 60000;
+
+const used = (on?: boolean): boolean => {
+	try {
+		if (on === undefined) return !!localStorage.getItem(USED);
+		on ? localStorage.setItem(USED, '1') : localStorage.removeItem(USED);
+	} catch (e) {}
+	return true;
+};
 
 /**
  * The private chats of one browser. The chat service keeps no private message: it only passes one on to the
@@ -11,6 +26,7 @@ const STORE = 'dm';
  * site. Another browser, or this one after its site data was cleared, starts empty. So does this browser after a
  * logout or another player's login: the messages of whoever used it before are not left for the next person.
  * Where IndexedDB cannot be used (a private window, an old WebView) the messages live as long as the page.
+ * Each private chat keeps its newest 1000 messages, none older than 90 days.
  * No method throws.
  *
  * @hidden
@@ -19,6 +35,10 @@ export class ChatHistory {
 	private declare db: Promise<IDBDatabase | null>;
 	/** `<owner>:<room>` → its messages, oldest first. Used only without IndexedDB. */
 	private mem = new Map<string, ChatMessage[]>();
+	/** `<owner>:<room>` → when it was last trimmed. */
+	private trimmed = new Map<string, number>();
+
+	constructor(private warn: (...args: any[]) => void = () => {}) {}
 
 	/** `owner`: the player the messages belong to (the player's public `uid`): a browser can serve several players. */
 	public async put(owner: string, list: ChatMessage[]): Promise<void> {
@@ -26,13 +46,36 @@ export class ChatHistory {
 		const rows = list
 			.filter((m) => m.id > 0)
 			.map(({ client_msg_id, pending, failed, ...m }) => ({ o: owner, r: m.room_id, i: m.id, m }));
+		if (!rows.length) return;
 		const db = await this.open();
+		const old = Date.now() - MAX_DAYS * 86400000;
 		if (db) {
+			used(true);
 			await new Promise<void>((done) => {
 				try {
 					const tx = db.transaction(STORE, 'readwrite');
-					rows.forEach((row) => tx.objectStore(STORE).put(row));
-					tx.oncomplete = tx.onerror = tx.onabort = () => done();
+					const store = tx.objectStore(STORE);
+					rows.forEach((row) => store.put(row));
+					Array.from(new Set(rows.map((row) => row.r))).forEach((r) => {
+						const key = owner + ':' + r;
+						if (Date.now() - (this.trimmed.get(key) || 0) < TRIM_MS) return;
+						this.trimmed.set(key, Date.now());
+						// newest first: past MAX_ROWS, or older than MAX_DAYS, a message goes
+						let n = 0;
+						const rq = store.openCursor(IDBKeyRange.bound([owner, r, 0], [owner, r, Infinity]), 'prev');
+						rq.onsuccess = () => {
+							const at = rq.result;
+							if (!at) return;
+							if (++n > MAX_ROWS || at.value.m.ts < old) at.delete();
+							at.continue();
+						};
+					});
+					tx.oncomplete = () => done();
+					tx.onerror = tx.onabort = () => {
+						// a full disk aborts the save: the player should know why the history stops
+						if (tx.error && tx.error.name === 'QuotaExceededError') this.warn('[smartico] chat: the browser storage is full, private messages are not kept');
+						done();
+					};
 				} catch (e) {
 					done();
 				}
@@ -46,6 +89,8 @@ export class ChatHistory {
 			while (i > 0 && all[i - 1].id > row.i) i--;
 			if (i > 0 && all[i - 1].id === row.i) all[i - 1] = row.m;
 			else all.splice(i, 0, row.m);
+			// the page's own memory ends with the page: only the count is capped
+			if (all.length > MAX_ROWS) all.splice(0, all.length - MAX_ROWS);
 		}
 	}
 
@@ -87,6 +132,10 @@ export class ChatHistory {
 	 */
 	public async clear(): Promise<void> {
 		this.mem.clear();
+		this.trimmed.clear();
+		// nothing was ever kept in this browser: no database to open, and none is made on every site at logout
+		if (!this.db && !used()) return;
+		used(false);
 		const db = await this.open();
 		if (db) {
 			await new Promise<void>((done) => {

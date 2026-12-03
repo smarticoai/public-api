@@ -98,6 +98,10 @@ const IDLE_MS = 30000;
 const RENEW_MS = 300000;
 /** At most one read marker per room in this time. */
 const READ_MS = 2000;
+/** A call that gets no answer in this time is given up: after a sleep or a network change a socket can stay half open. */
+const CALL_MS = 15000;
+/** A stream that brings no byte in this time is dead: the service pings every 25 s. */
+const QUIET_MS = 60000;
 
 // local names for the codes used below: they minify to one letter, the enum object lookups do not
 const { OK, NETWORK, CHAT_DISABLED, NOT_IDENTIFIED, TOKEN_EXPIRED, ROOM_NOT_FOUND, NO_ACCESS, BANNED, NOT_ENABLED, INTERNAL } = E;
@@ -112,6 +116,8 @@ const copy = <T>(x: T): T => (x ? JSON.parse(JSON.stringify(x)) : x);
  * The chat of one page: the session, the stream, and the store every chat UI on the page reads.
  * It knows nothing about the rest of the SDK, so it runs in a test with a fake `fetch`.
  * No method throws: each one resolves with an `err_code`.
+ * Unlike the other stores of the SDK, every answer and every update is a new deep copy (see `copy`): a consumer
+ * cannot change the store, and an object is never the same twice, so a UI compares by id, not by reference.
  *
  * @hidden
  */
@@ -141,6 +147,14 @@ export class ChatClient {
 
 	/** Grows whenever the connection is dropped: what an older stream or timer still does is ignored. */
 	private gen = 0;
+	/** Grows when the player leaves: an answer to a call made before is thrown away, so no player gets another's data. */
+	private ep = 0;
+	/** Logged out: every method answers NOT_IDENTIFIED until the next identify, also when the page keeps the player id. */
+	private out = false;
+	/** Catch-ups run here, one room after another, so the stream is read on while they load. */
+	private q: Promise<any> = Promise.resolve();
+	/** Focus calls go one at a time: the service ends with the room the tab shows now. */
+	private fq: Promise<any> = Promise.resolve();
 	private declare ac: AbortController | null;
 	private timers: any[] = [];
 	private retry = 0;
@@ -148,6 +162,9 @@ export class ChatClient {
 	private declare idleT: any;
 	private declare renewT: any;
 	private declare sess: Promise<E> | null;
+	private sessN = 0;
+	/** The player the session on its way was asked for: until it answers, `who` is still empty. */
+	private asking: string | null = null;
 	/** Resolves when the room list is known, or the chat stopped. */
 	private declare up: Promise<void>;
 	private declare upDone: () => void;
@@ -160,12 +177,14 @@ export class ChatClient {
 		private log: { warn: Fn } = console,
 		private f: typeof fetch = (input, init) => fetch(input, init),
 		/** Private chats: the service keeps none of their messages, this browser does. */
-		private kept = new ChatHistory(),
+		private kept = new ChatHistory((...a: any[]) => log.warn(...a)),
 	) {
 		// an open stream keeps the page out of the back/forward cache: it ends when the page is left, and a page
 		// restored from the cache connects again through the ordinary retry after a stream end
-		if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', () => this.ac && this.ac.abort());
+		if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', this.left);
 	}
+
+	private left = () => this.ac && this.ac.abort();
 
 	/**
 	 * The one place that says what happens after a stream ended. It reads only its arguments.
@@ -178,8 +197,9 @@ export class ChatClient {
 	public static nextStep(end: ChatStreamEnd, was: { polling: boolean; misses: number; quick?: boolean }): ChatStep {
 		if (end.bye === 'chat_disabled' || end.code === CHAT_DISABLED) return { do: 'stop', code: CHAT_DISABLED, bye: end.bye || undefined };
 		if (end.bye === 'too_many') return { do: 'stop', code: OK, bye: end.bye };
-		// accepted by something, and no `hello` came through: a proxy that holds the stream back
-		if (!end.hello && (end.timedOut || end.status === 200)) {
+		// accepted by something, and no `hello` came in time: a proxy that holds the stream back. A stream that closed
+		// at once is not one: it is retried like any other end
+		if (!end.hello && end.timedOut) {
 			const misses = was.misses + 1;
 			return misses >= MISSES_TO_POLL || was.polling ? { do: 'poll', misses } : { do: 'retry', renew: false, atOnce: false, misses };
 		}
@@ -195,7 +215,7 @@ export class ChatClient {
 	/** `0` when chat can work for the current player; else the code every method answers, without a network call. */
 	public gate(): E {
 		const id = this.identity();
-		return !id || !id.enabled || !id.api_url ? CHAT_DISABLED : id.user_ext_id ? OK : NOT_IDENTIFIED;
+		return !id || !id.enabled || !id.api_url ? CHAT_DISABLED : id.user_ext_id && !this.out ? OK : NOT_IDENTIFIED;
 	}
 
 	public getStatus(cb?: Fn): ChatStatus {
@@ -207,6 +227,17 @@ export class ChatClient {
 		// kept while the gate is closed: the subscriber gets the list once chat can work (see reset)
 		if (cb) this.onRooms.add(cb);
 		if (this.gate()) return [];
+		if (!cb && this.state === 'idle') {
+			// a one-time look (a share list) needs no stream: one call, and nothing stays open
+			const e = await this.ready();
+			// a refused player stops the chat as a stream would; the next read tries again
+			if (e && e !== NETWORK && e !== INTERNAL) this.halt(e);
+			const x = e ? no(e, {} as ChatRoomsResponse) : await this.call<ChatRoomsResponse>('GET', '/rooms');
+			if (x.err_code) return [];
+			if (x.me) this.me = x.me;
+			await this.setRooms(x.rooms);
+			return this.list();
+		}
 		await this.live();
 		return this.list();
 	}
@@ -271,6 +302,8 @@ export class ChatClient {
 		const g = await this.ready();
 		if (g) return no(g, { message: null });
 		const h = this.held.get(id);
+		// the same text as a copy that failed is its retry: the same id, so the service stores it once if the first got through
+		const f = h && h.p.filter((m) => m.failed && m.text === text)[0];
 		const p: ChatMessage = {
 			id: 0,
 			room_id: id,
@@ -279,7 +312,7 @@ export class ChatClient {
 			ts: Date.now(),
 			kind: 'text',
 			status: 'visible',
-			client_msg_id: IntUtils.uuid(),
+			client_msg_id: f ? f.client_msg_id : IntUtils.uuid(),
 			pending: true,
 		};
 		if (h) {
@@ -318,8 +351,10 @@ export class ChatClient {
 		const s = this.reads.get(id) || this.reads.set(id, { want: 0, at: 0 }).get(id)!;
 		s.want = Math.max(s.want, messageId);
 		if (s.t) return;
+		const ep = this.ep;
 		s.t = setTimeout(async () => {
 			s.t = 0;
+			if (ep !== this.ep) return;
 			s.at = Date.now();
 			const want = s.want;
 			const x = await this.call<{ unread_count: number }>('POST', `/rooms/${id}/read`, { message_id: want });
@@ -408,7 +443,8 @@ export class ChatClient {
 	public async report(roomId: number, messageId: number, reason: ChatReportReason, comment?: string): Promise<ChatResult> {
 		const g = await this.ready();
 		if (g) return no(g, {});
-		return this.call('POST', '/messages/report', { room_id: roomId, message_id: messageId, reason, comment });
+		// no second try on a lost answer: a report has no id of its own, so the service would store it twice
+		return this.call('POST', '/messages/report', { room_id: roomId, message_id: messageId, reason, comment }, false, true);
 	}
 
 	public onEvent(cb: Fn): () => void {
@@ -430,27 +466,46 @@ export class ChatClient {
 		this.shut();
 	}
 
+	/** The SDK instance goes away (`_smartico.clear()`): the stream, the timers and the page listener end at once. */
+	public dispose(): void {
+		this.close();
+		this.ep++;
+		this.sess = null;
+		this.reads.forEach((s) => clearTimeout(s.t));
+		if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('pagehide', this.left);
+	}
+
 	/**
 	 * The player was identified again or logged out: nothing of another player stays. Subscribers stay
 	 * registered. When chat can work now, the room list and event subscribers get data at once, also those
 	 * that came while it could not (no settings or no player yet).
 	 * `loggedOut`: the player logged out. The private messages this browser keeps go then, and when another player
 	 * takes over, so the next person at the browser cannot read them. The same player identified again keeps them.
+	 * A logout also clears the store when the page keeps the player id, and every method answers NOT_IDENTIFIED until
+	 * the next identify.
 	 */
 	public reset(loggedOut = false): void {
 		const id = this.identity();
-		const left = !!this.who && !(id && id.user_ext_id === this.who);
+		// a first session still on its way belongs to the player it was asked for, as a held one does
+		const owner = this.who || this.asking;
+		const left = loggedOut || (!!owner && !(id && id.user_ext_id === owner));
+		this.out = loggedOut;
 		if (left) {
+			// a session or call still on its way belongs to the player who left
+			this.ep++;
+			this.sess = null;
+			this.asking = null;
 			this.shut();
 			this.token = this.who = this.me = null;
 			this.rooms.clear();
 			this.held.clear();
+			this.reads.forEach((s) => clearTimeout(s.t));
 			this.reads.clear();
 			this.tips.clear();
 			this.emitRooms();
+			// also after a logout on a page that never opened chat: messages kept by an earlier page are still there
+			this.kept.clear();
 		}
-		// also after a logout on a page that never opened chat: messages kept by an earlier page are still there
-		if (left || loggedOut) this.kept.clear();
 		if (!this.gate() && this.state === 'idle' && this.onRooms.size + this.onEvt.size) this.go(this.live());
 	}
 
@@ -461,23 +516,33 @@ export class ChatClient {
 		return this.identity()!.api_url.replace(/\/+$/, '') + '/chat/v1';
 	}
 
-	private async call<T = {}>(method: string, path: string, body?: any, again?: boolean): Promise<T & ChatResult> {
+	private async call<T = {}>(method: string, path: string, body?: any, again?: boolean, once?: boolean): Promise<T & ChatResult> {
+		const ep = this.ep;
 		const attempt = async () => {
 			const headers: any = body ? { 'Content-Type': 'application/json' } : {};
 			if (this.token && path !== '/session') headers.Authorization = 'Bearer ' + this.token;
-			const res = await this.f(this.base() + path, { method, headers, body: body && JSON.stringify(body) });
-			return { res, json: await res.json().catch((): any => null) };
+			const ac = new AbortController();
+			const t = setTimeout(() => ac.abort(), CALL_MS);
+			try {
+				const res = await this.f(this.base() + path, { method, headers, body: body && JSON.stringify(body), signal: ac.signal });
+				return { res, json: await res.json().catch((): any => null) };
+			} finally {
+				clearTimeout(t);
+			}
 		};
 		const none = (): any => null;
 		let got = await attempt().catch(none);
-		if (!got) {
+		if (!got && !once && ep === this.ep) {
 			// one more try after a second when there was no answer; sending twice is safe, the message carries its own id
 			await sleep(1000);
 			got = await attempt().catch(none);
 		}
+		// the player left meanwhile: the answer is the old player's
+		if (ep !== this.ep) return no(NOT_IDENTIFIED, { err_message: 'The player changed' }) as any;
 		if (!got) return no(NETWORK, { err_message: 'No connection' }) as any;
 		const { res, json } = got;
-		if (res.ok) return { ...json, err_code: OK };
+		// an answer with no body is broken: the callers read fields of it
+		if (res.ok) return json ? { ...json, err_code: OK } : (no(INTERNAL, { err_message: 'Empty answer' }) as any);
 		const code: E = json && typeof json.err_code === 'number' ? json.err_code : INTERNAL;
 		// an expired token is not the caller's problem: a new session, then the same call once more
 		if (code === TOKEN_EXPIRED && path !== '/session' && !again) {
@@ -495,39 +560,43 @@ export class ChatClient {
 	/** Opens or renews the session; one call at a time. Answers `0` when a token is held. */
 	private session(renew?: boolean): Promise<E> {
 		if (this.token && !renew) return Promise.resolve(OK);
-		return (
-			this.sess ||
-			(this.sess = (async () => {
-				const id = this.identity();
-				const x = id
-					? await this.call<ChatSessionResponse>('POST', '/session', {
-							label_key: id.label_key,
-							brand_key: id.brand_key || null,
-							user_ext_id: id.user_ext_id,
-							user_hash: id.user_hash || null,
-							lang: id.lang,
-					  })
-					: no(CHAT_DISABLED, {} as ChatSessionResponse);
-				this.sess = null;
-				if (x.err_code) {
-					this.token = null;
-					return x.err_code;
-				}
-				this.token = x.token;
-				// without an identity there was no call and the code above returned
-				this.who = id!.user_ext_id;
-				this.me = x.me;
-				this.limits = x.limits;
-				this.features = x.features;
-				clearTimeout(this.renewT);
-				// only a chat that is in use keeps its session alive
-				this.renewT = setTimeout(
-					() => this.state !== 'idle' && this.state !== 'stopped' && this.session(true),
-					Math.max(x.expires_in * 1000 - RENEW_MS, 60000),
-				);
-				return OK;
-			})())
-		);
+		if (this.sess) return this.sess;
+		const ep = this.ep;
+		const n = ++this.sessN;
+		return (this.sess = (async () => {
+			const id = this.identity();
+			this.asking = id ? id.user_ext_id : null;
+			const x = id
+				? await this.call<ChatSessionResponse>('POST', '/session', {
+						label_key: id.label_key,
+						brand_key: id.brand_key || null,
+						user_ext_id: id.user_ext_id,
+						user_hash: id.user_hash || null,
+						lang: id.lang,
+				  })
+				: no(CHAT_DISABLED, {} as ChatSessionResponse);
+			// only its own: after a reset a newer session may be on its way
+			if (this.sessN === n) this.sess = this.asking = null;
+			// the player left while it was open: a new session, for whoever is here now
+			if (ep !== this.ep) return this.gate() || this.session(renew);
+			if (x.err_code) {
+				this.token = null;
+				return x.err_code;
+			}
+			this.token = x.token;
+			// without an identity there was no call and the code above returned
+			this.who = id!.user_ext_id;
+			this.me = x.me;
+			this.limits = x.limits;
+			this.features = x.features;
+			clearTimeout(this.renewT);
+			// only a chat that is in use keeps its session alive
+			this.renewT = setTimeout(
+				() => this.state !== 'idle' && this.state !== 'stopped' && this.session(true),
+				Math.max(x.expires_in * 1000 - RENEW_MS, 60000),
+			);
+			return OK;
+		})());
 	}
 
 	// ───────────── connection ─────────────
@@ -597,6 +666,12 @@ export class ChatClient {
 				ac.abort();
 			}
 		}, HELLO_MS);
+		// a half-open socket after a sleep or a network change brings nothing and never ends: no byte in a while ends it
+		let dog: any;
+		const bark = () => {
+			clearTimeout(dog);
+			dog = setTimeout(() => ac.abort(), QUIET_MS);
+		};
 		const onFrame = async (frame: string) => {
 			const name = /^event: ?(.*)$/m.exec(frame);
 			const data = /^data: ?(.*)$/m.exec(frame);
@@ -625,8 +700,10 @@ export class ChatClient {
 			const reader = res.body!.getReader();
 			const decoder = new TextDecoder();
 			let buf = '';
+			bark();
 			// ends when the service closes the stream, the client aborts it (read() then rejects), or the stream is broken
 			for (let chunk = await reader.read(); !chunk.done && gen === this.gen; chunk = await reader.read()) {
+				bark();
 				buf += decoder.decode(chunk.value, { stream: true });
 				// each turn takes one event off the buffer
 				for (let i = buf.indexOf('\n\n'); i >= 0; i = buf.indexOf('\n\n')) {
@@ -640,6 +717,7 @@ export class ChatClient {
 		// aborted, or the connection broke: `end` says which
 		await run().catch(() => {});
 		clearTimeout(t);
+		clearTimeout(dog);
 		ac.abort();
 		end.lived = at ? Date.now() - at : 0;
 		return end;
@@ -759,15 +837,15 @@ export class ChatClient {
 				this.features = d.features;
 				this.misses = 0;
 				this.setState('online');
-				await this.setRooms(d.rooms);
+				await this.setRooms(d.rooms, true);
 				// a new stream shows the room list until told otherwise
 				if (this.focus !== null) this.sendFocus();
 				break;
 			case 'room':
 				this.rooms.set(d.room_id, await this.local(d));
-				await this.sync(d);
 				this.emitRooms();
 				this.emitRoom(d.room_id);
+				this.queue(d.room_id, () => this.sync(d));
 				break;
 			case 'room_gone':
 				this.gone(d.room_id);
@@ -804,20 +882,32 @@ export class ChatClient {
 		}
 	}
 
-	/** The resync rule: the list is replaced, held rooms catch up by ids, rooms that left the list are dropped. */
-	private async setRooms(list: ChatRoom[]): Promise<void> {
+	/**
+	 * The resync rule: the list is replaced, held rooms catch up by ids, rooms that left the list are dropped.
+	 * `behind`: from the stream, whose reading must not wait for the catch-up.
+	 */
+	private async setRooms(list: ChatRoom[], behind?: boolean): Promise<void> {
 		this.down = OK;
 		list = await Promise.all(list.map((r) => this.local(r)));
 		this.rooms = new Map(list.map((r) => [r.room_id, r]));
 		for (const id of Array.from(this.held.keys())) {
 			const r = this.rooms.get(id);
-			if (r) await this.sync(r, true);
-			else this.gone(id);
+			if (!r) this.gone(id);
+			else if (behind) this.queue(id, () => this.sync(r, true));
+			else await this.sync(r, true);
 		}
 		if (this.focus !== null && !this.rooms.has(this.focus)) this.focus = null;
 		this.emitRooms();
 		this.onRoom.forEach((_, id) => this.emitRoom(id));
 		if (this.upDone) this.upDone();
+	}
+
+	/** Runs a catch-up behind the stream, after the ones before it; the room's subscribers then get what it loaded. */
+	private queue(id: number, fn: () => Promise<any>): void {
+		const gen = this.gen;
+		this.q = this.q
+			.then(() => gen === this.gen && fn().then(() => this.emitRoom(id)))
+			.catch((e) => this.log.warn('[smartico] chat failed', e));
 	}
 
 	/**
@@ -873,14 +963,17 @@ export class ChatClient {
 		h.paging = true;
 		let ok = true;
 		let more = true;
+		// followed by the pages, not by the newest held message: a live message that lands meanwhile is newer than the gap
+		let from = last(h);
 		for (let i = 0; ok && more && i < PAGES_MAX; i++) {
-			const from = last(h);
 			const x = await this.call<Page>('GET', `/rooms/${id}/messages?after=${from}&limit=${PAGE}`);
 			ok = !x.err_code && this.held.get(id) === h;
 			if (ok) {
 				this.merge(h, x.messages);
+				const to = x.messages.length ? x.messages[x.messages.length - 1].id : from;
 				// "more" with nothing newer would ask for the same page for ever
-				more = x.more && last(h) > from;
+				more = x.more && to > from;
+				from = to;
 			}
 		}
 		h.paging = false;
@@ -943,6 +1036,8 @@ export class ChatClient {
 	private gone(id: number): void {
 		this.rooms.delete(id);
 		this.held.delete(id);
+		const s = this.reads.get(id);
+		if (s) clearTimeout(s.t);
 		this.reads.delete(id);
 		if (this.focus === id) this.focus = null;
 		this.emit(this.onRoom.get(id), this.view(id, ROOM_NOT_FOUND));
@@ -950,8 +1045,11 @@ export class ChatClient {
 		this.emitRooms();
 	}
 
+	/** Each call sends the focus of its own turn, so open 1, close 1, open 3 ends on room 3 whatever answers first. */
 	private sendFocus(): Promise<any> {
-		return this.streamId ? this.call('POST', '/stream/focus', { stream_id: this.streamId, room_id: this.focus }) : Promise.resolve();
+		return (this.fq = this.fq.then((): any =>
+			this.streamId ? this.call('POST', '/stream/focus', { stream_id: this.streamId, room_id: this.focus }) : 0,
+		));
 	}
 
 	// ───────────── what subscribers get: a fresh copy each time ─────────────

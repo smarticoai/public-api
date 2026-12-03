@@ -143,7 +143,8 @@ export class WSAPIChat extends WSAPIInbox {
 	 * **Subscription model (`onUpdate`)**
 	 * The callback receives the FULL {@link ChatRoomView} on every new, removed or restored message, on a
 	 * change of the online list, and on a change of the room itself (role, pinned text). `messages` is a new
-	 * array each time, oldest first; an item that changed is a new object, so rendering by reference works.
+	 * array each time, oldest first, and every item in it is a new object too (each update is a full copy), so
+	 * compare messages by `id` (pending ones by `client_msg_id`), not by reference.
 	 *
 	 * **What is in `messages`**
 	 * - Stored messages, each with its `id`. A removed message stays in place with `status: 'removed'` and an
@@ -284,8 +285,9 @@ export class WSAPIChat extends WSAPIInbox {
 	 * | `ROOM_NOT_FOUND`, `NO_ACCESS` | The room is gone or closed to the player. | Show the room list. |
 	 * | `NETWORK` | The service did not answer. | "No connection", with a retry. |
 	 *
-	 * **Idempotency**: a retry made by the SDK itself never creates a second message. A new call of this
-	 * method is a new message.
+	 * **Idempotency**: a retry made by the SDK itself never creates a second message. A call with the same text
+	 * as a copy that failed in the room is its retry: it keeps the copy's `client_msg_id`, so the message is stored
+	 * once even when the first try got through and only its answer was lost. Any other call is a new message.
 	 *
 	 * **UI guidance**: see [UI Guide — `chatSendMessage`](../../docs/ui/chat/UIGuide_chatSendMessage.md).
 	 *

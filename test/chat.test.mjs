@@ -109,7 +109,11 @@ function makeService() {
 					look();
 				});
 			s.streams.push(st);
-			if (s.streamMode === 'hello') st.push('hello', s.hello());
+			if (s.streamMode === 'hello') {
+				st.push('hello', s.hello());
+				// as the service: a comment every 25 s keeps a quiet stream alive
+				const ping = setInterval(() => (st.aborted || ended ? clearInterval(ping) : st.raw(': p\n\n')), 25000);
+			}
 			return { status: 200, ok: true, body: { getReader: () => ({ read }) } };
 		}
 		if (path === '/stream/focus') return answer(200, {});
@@ -656,7 +660,7 @@ test('/off (bye chat_disabled) and too many tabs: the chat stops and does not co
 test('a stream refused with CHAT_DISABLED stops the chat', async (t) => {
 	const { service, client } = setup(t);
 	service.streamMode = { status: 403, body: { err_code: E.CHAT_DISABLED, err_message: 'Chat is switched off' } };
-	assert.deepEqual(await client.getRooms(), []);
+	assert.deepEqual(await client.getRooms(() => {}), []);
 	assert.deepEqual([client.getStatus().state, client.getStatus().err_code], ['stopped', E.CHAT_DISABLED]);
 });
 
@@ -682,7 +686,7 @@ test('nextStep: every way a stream can end', () => {
 		['503 while the service restarts', end({ status: 503, code: E.INTERNAL }), was, { do: 'retry', renew: false, atOnce: false }],
 		['no hello in time, first', end({ timedOut: true }), was, { do: 'retry', renew: false, atOnce: false, misses: 1 }],
 		['no hello in time, second', end({ timedOut: true }), { polling: false, misses: 1 }, { do: 'poll', misses: 2 }],
-		['200 with nothing in it, second', end({ status: 200 }), { polling: false, misses: 1 }, { do: 'poll', misses: 2 }],
+		['200 that closed at once, second: not a proxy', end({ status: 200 }), { polling: false, misses: 1 }, { do: 'retry', renew: false, atOnce: false }],
 		['polling, the stream try fails', end({}), { polling: true, misses: 2 }, { do: 'poll' }],
 		['polling, no hello again', end({ timedOut: true }), { polling: true, misses: 2 }, { do: 'poll', misses: 3 }],
 		['polling, refused as expired', end({ status: 401, code: E.TOKEN_EXPIRED }), { polling: true, misses: 2 }, { do: 'poll' }],
@@ -996,15 +1000,15 @@ test('the stream closes 30 s after the last subscriber left, and a quick reopen 
 	assert.equal(service.stream().aborted, true);
 	assert.equal(client.getStatus().state, 'idle');
 
-	// a read without a subscription opens the stream and lets it go again
+	// a read without a subscription is one call: no stream opens
+	const before = service.count('GET', /^\/rooms$/);
 	assert.equal((await client.getRooms()).length, 3);
-	assert.equal(service.streams.length, 2);
-	await tick(31000, 1000);
-	assert.equal(service.stream().aborted, true);
+	assert.equal(service.streams.length, 1);
+	assert.equal(service.count('GET', /^\/rooms$/), before + 1);
 	// a status subscriber alone does not hold a connection
 	client.getStatus(() => {});
 	await tick(60000, 5000);
-	assert.equal(service.streams.length, 2);
+	assert.equal(service.streams.length, 1);
 });
 
 test('several subscribers per list; a callback that throws does not break the others', async (t) => {
@@ -1094,7 +1098,7 @@ test('_smartico.api: the chat methods are on the WSAPI object and read the page 
 	assert.deepEqual(await api.chatStartDirect({ uid: 'u' }), { err_code: E.NOT_ENABLED, room: null });
 	assert.deepEqual(await api.chatBlockUser({ uid: 'u', blocked: true }), { err_code: E.NOT_ENABLED });
 	assert.deepEqual(await api.chatSetDirectIncoming({ enabled: false }), { err_code: E.NOT_ENABLED });
-	assert.equal(service.calls.length, 0, 'the reserved methods make no call');
+	assert.deepEqual(service.calls.map((c) => c.path), ['/session'], 'the private chat methods only open the session, to read the switch');
 
 	const rooms = await api.chatGetRooms({ onUpdate: () => {} });
 	assert.equal(rooms.length, 3);
