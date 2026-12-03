@@ -521,4 +521,17 @@ export interface SAWTemplateUI {
 	 * The seed window is used to ensure that the map is generated the same way for each player.
 	 */
 	voyager_seed_window_min?: number;
+
+	/**
+	 * Seconds, counted from the spin, within which a game that can be lost
+	 * must finalise the spin with `miniGameWinAcknowledgeRequest` (won, or
+	 * `{ lose: true }`). Once it passes, the server finalises the spin as
+	 * LOST: no prize is credited and it returns to the prize pool. A later
+	 * acknowledge (win or lose) changes nothing.
+	 *
+	 * When omitted, an unfinalised spin is finalised as WON after a short
+	 * server-side delay (about 1–3 minutes). Values below 120 count as 120.
+	 * Keep the whole round, from the spin to the result, shorter than this.
+	 */
+	lose_ack_delay_seconds?: number;
 }

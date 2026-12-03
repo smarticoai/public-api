@@ -42,6 +42,13 @@ history-row recovery.
   sent promptly after the spin — don't park the choice behind an
   unbounded modal. After the fallback fires, `lose: true` is a no-op
   and the prize stays credited.
+- Games the player can lose: when the template has
+  `saw_template_ui_definition.lose_ack_delay_seconds`, the fallback
+  finalises the spin as LOST once that many seconds have passed since
+  the spin, and a later win is a no-op: the round stays lost. Spin when the round actually starts, keep the whole
+  round shorter than the window, and send `lose: true` when the player
+  leaves mid-round (`pagehide`). The unfinished round stays out of
+  `getMiniGamesHistory` until it is finalised.
 - "Explicit claim" prizes are exempt from the fallback: the Claim CTA
   can wait indefinitely, and an unclaimed prize is simply never
   credited. Surface unclaimed spins via the history view.
@@ -80,7 +87,8 @@ if (r.err_code === 0) {
   fallback will eventually deliver the win even if every retry fails
   (a pending decline, however, is lost once the fallback fires).
 - No dedicated error codes: a non-zero `err_code` is a generic server
-  error — show a generic error toast.
+  error — show a generic error toast. A call on an already finalised
+  spin returns 0 and changes nothing (see Timing constraints).
 
 ## Related guides
 

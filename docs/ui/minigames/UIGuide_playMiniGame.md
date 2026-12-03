@@ -134,9 +134,13 @@ prize). Implement these with manual finalisation:
 Timing: standard prizes are auto-finalised as WON by the
 server-side fallback after ~1–3 minutes, so send the lose decision
 promptly — after the fallback fires, `lose: true` is a no-op and
-the prize stays credited. "Explicit claim" prizes are exempt from
-the fallback, so those have no time pressure. Once a spin is
-finalised either way, further acknowledge calls are no-ops.
+the prize stays credited. "Explicit
+claim" prizes are exempt from the fallback, so those have no time
+pressure. On a template with
+`saw_template_ui_definition.lose_ack_delay_seconds` the fallback
+instead finalises the spin as LOST after that many seconds (explicit
+claim included), so finalise the round within that window. Once a spin
+is finalised either way, further acknowledge calls are no-ops.
 
 Full CTA / retry / timing patterns: see
 [UI Guide — `miniGameWinAcknowledgeRequest`](UIGuide_miniGameWinAcknowledgeRequest.md).

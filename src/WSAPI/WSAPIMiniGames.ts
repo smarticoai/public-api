@@ -388,7 +388,10 @@ export class WSAPIMiniGames extends WSAPIRaffles {
 	 * prize is never lost even without consumer action. "Explicit
 	 * claim" prizes are excluded from that fallback — if you use
 	 * `acknowledge: false` for one, you MUST acknowledge it explicitly
-	 * or its prize is never credited.
+	 * or its prize is never credited. Exception: on a template with
+	 * `saw_template_ui_definition.lose_ack_delay_seconds` (a game the
+	 * player can lose) the fallback finalises the spin as LOST once that
+	 * window passes — see {@link miniGameWinAcknowledgeRequest}.
 	 *
 	 * **Idempotency**: NOT idempotent. A double-click sends two
 	 * spins and deducts the buy-in twice. The SDK does NOT guard
@@ -566,24 +569,30 @@ export class WSAPIMiniGames extends WSAPIRaffles {
 	 * the prize's `aknowledge_message_lose` is the operator's result copy
 	 * for this case — show it instead of `aknowledge_message`. It only
 	 * works on a spin that is not yet finalised, so it requires playing
-	 * with `acknowledge: false` and calling promptly — once the automatic
-	 * acknowledge or the server-side fallback (below) has finalised the
-	 * spin, `lose: true` is a no-op and the prize stays credited.
-	 * ("Explicit claim" prizes are exempt from the fallback, so for them
-	 * there is no time pressure.)
+	 * with `acknowledge: false` and calling before the server-side
+	 * fallback (below) finalises the spin.
 	 *
 	 * **Idempotency**: safe. Acknowledging a spin that is already
 	 * finalised — by you, by the automatic acknowledge, or by the
-	 * fallback — is a no-op with no double credit. Acknowledging a
-	 * failed spin's id is likewise a no-op.
+	 * fallback — changes nothing and still returns `errCode` 0 (no double
+	 * credit). A late `lose: true` on a template without
+	 * `lose_ack_delay_seconds` leaves the prize credited as won; a late
+	 * win on a template with it leaves the round lost.
 	 *
 	 * **Server-side fallback**
-	 * Even if you never call this, a server-side job finalises ordinary
-	 * un-acknowledged spins automatically after a short delay (about 1–3
-	 * minutes), flipping `is_claimed` to `true` on the next
-	 * {@link getMiniGamesHistory} fetch. "Explicit claim" prizes are the
-	 * exception — excluded from the fallback, they require an explicit
-	 * call here.
+	 * Even if you never call this, a server-side job finalises
+	 * un-acknowledged spins, flipping `is_claimed` to `true` on the next
+	 * {@link getMiniGamesHistory} fetch:
+	 * - Template without `saw_template_ui_definition.lose_ack_delay_seconds`:
+	 *   finalised as WON after a short delay (about 1–3 minutes).
+	 *   "Explicit claim" prizes are excluded — they require an explicit
+	 *   call here.
+	 * - Template with it (a game the player can lose): finalised as LOST
+	 *   once that many seconds have passed since the spin, "explicit
+	 *   claim" prizes included. Until then the round does not appear in
+	 *   {@link getMiniGamesHistory}. Finalise every round (won or lost)
+	 *   within that window, and send `lose: true` if the player leaves
+	 *   mid-round.
 	 *
 	 * **Side effects** (first successful call for an un-acknowledged spin)
 	 * - Default (win): the prize value is credited on this call — this is

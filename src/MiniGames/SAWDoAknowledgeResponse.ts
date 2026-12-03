@@ -1,5 +1,5 @@
-import { ProtocolMessage } from '.././Base/ProtocolMessage';
+import { ProtocolResponse } from '.././Base/ProtocolResponse';
 
-export interface SAWDoAknowledgeResponse extends ProtocolMessage {
+export interface SAWDoAknowledgeResponse extends ProtocolResponse {
 	request_id: string; // guid
 }
