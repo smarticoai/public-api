@@ -8,8 +8,21 @@ export enum ECacheContext {
 
 const WITH_REF_CACHE = [ECacheContext.Translations];
 
+const keyOf = (cacheContext: ECacheContext, oKey: any) => cacheContext + '_' + JSON.stringify(oKey);
+
 export class OCache {
 	private static cache: { [key: string]: NodeCache } = {};
+
+	// requests on the way, by key: callers that miss the cache at the same time share one request
+	private static pending: { [key: string]: Promise<any> } = {};
+
+	private static dropPending(prefix: string) {
+		for (const key in this.pending) {
+			if (key.startsWith(prefix)) {
+				delete this.pending[key];
+			}
+		}
+	}
 
 	private static init(cacheContext: ECacheContext) {
 		if (this.cache[cacheContext] === undefined) {
@@ -18,7 +31,7 @@ export class OCache {
 	}
 
 	public static get<T>(oKey: any, cacheContext: ECacheContext): T | undefined {
-		const key = cacheContext.toString() + '_' + JSON.stringify(oKey);
+		const key = keyOf(cacheContext, oKey);
 
 		this.init(cacheContext);
 
@@ -26,7 +39,7 @@ export class OCache {
 	}
 
 	public static set(oKey: any, o: any, cacheContext: ECacheContext, ttlSeconds: number = 60) {
-		const key = cacheContext.toString() + '_' + JSON.stringify(oKey);
+		const key = keyOf(cacheContext, oKey);
 
 		this.init(cacheContext);
 
@@ -37,19 +50,40 @@ export class OCache {
 		if (ttlSeconds <= 0) {
 			return await f();
 		} else {
-			let o: T = OCache.get(oKey, cacheContext);
+			const o: T = OCache.get(oKey, cacheContext);
 
-			if (o === undefined) {
-				o = await f();
-				OCache.set(oKey, o, cacheContext, ttlSeconds);
+			if (o !== undefined) {
+				return o;
 			}
 
-			return o;
+			const key = keyOf(cacheContext, oKey);
+			const shared: Promise<T> = this.pending[key];
+
+			if (shared) {
+				return deepClone(await shared) as T;
+			}
+
+			const p = (this.pending[key] = f());
+
+			try {
+				const v = await p;
+				// a clear() while the request was on the way: its answer may be stale, don't cache it
+				if (this.pending[key] === p) {
+					OCache.set(oKey, v, cacheContext, ttlSeconds);
+				}
+				return v;
+			} finally {
+				if (this.pending[key] === p) {
+					delete this.pending[key];
+				}
+			}
 		}
 	}
 
 	public static async clear(cacheContext: ECacheContext, oKey: any) {
-		const key = cacheContext.toString() + '_' + JSON.stringify(oKey);
+		const key = keyOf(cacheContext, oKey);
+
+		delete this.pending[key];
 
 		if (this.cache[cacheContext]) {
 			this.cache[cacheContext].remove(key);
@@ -66,7 +100,9 @@ export class OCache {
 		// `set`/`get` build keys as `<context>_<JSON.stringify(oKey)>`; JSON.stringify
 		// wraps a string in quotes, so dropping the trailing quote yields a prefix that
 		// matches both the bare `"base"` key and every `"base…"` composite key.
-		const prefix = cacheContext.toString() + '_' + JSON.stringify(oKeyBase).slice(0, -1);
+		const prefix = keyOf(cacheContext, oKeyBase).slice(0, -1);
+
+		this.dropPending(prefix);
 
 		if (this.cache[cacheContext]) {
 			this.cache[cacheContext].removeByPrefix(prefix);
@@ -74,6 +110,8 @@ export class OCache {
 	}
 
 	public static async clearContext(cacheContext: ECacheContext) {
+		this.dropPending(cacheContext + '_');
+
 		if (this.cache[cacheContext]) {
 			this.cache[cacheContext].flushAll();
 		}
@@ -86,6 +124,7 @@ export class OCache {
 			}
 		}
 		this.cache = {};
+		this.pending = {};
 	}
 }
 
