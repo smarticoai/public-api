@@ -1,4 +1,4 @@
-const REMAP_PURPOSES = ['sdk', 'websocket', 'avatar', 'static', 'inbox', 'games_api', 'push_api', 'ide', 'brick'] as const;
+const REMAP_PURPOSES = ['sdk', 'websocket', 'avatar', 'static', 'inbox', 'games_api', 'push_api', 'ide', 'brick', 'chat_api'] as const;
 
 export type DomainRemapPurpose = (typeof REMAP_PURPOSES)[number];
 

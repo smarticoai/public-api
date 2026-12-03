@@ -162,7 +162,7 @@ import { GamePickGameInfo, GamePickRound, GamePickRoundBoard, GamePickUserInfo, 
 
 const PUBLIC_API_URL = 'https://papi{ENV_ID}.smartico.ai/services/public';
 const C_SOCKET_PROD = 'wss://api{ENV_ID}.smartico.ai/websocket/services';
-/** The Social Chat server of the env, as the other env hosts: no label setting holds it. */
+/** The Social Chat server of the env, for a tracker that gives no host of its own build: no label setting holds it. */
 const CHAT_API_URL = 'https://chat-api{ENV_ID}.smartico.ai';
 /**
  * Envs where Social Chat may run while it is in development (the BO's beta env, as server isBetaMode): on any other env
@@ -182,6 +182,8 @@ interface Tracker {
 	triggerExternalCallBack: (callBackKey: string, payload: any) => void;
 	getExtUserId: () => string;
 	getHash?: () => string;
+	/** The chat host of this tracker build (as its socket host), with the env in it; none: the env's chat-api host. */
+	chat_api_url?: string;
 }
 interface IOptions {
 	logger?: ILogger;
@@ -1744,12 +1746,15 @@ class SmarticoAPI {
 				() =>
 					t
 						? {
-								// the env's chat host; a value only where a local dev build of the tracker stands in for it
-								// (window._smartico_chat_dev), so a local chat server can be tested
-								// the env from the tracker's full key: this.label_api_key is cut to 36 characters, without the env
-								api_url:
+								// the chat host of the tracker's build (a domain ad blockers do not block, as its socket), then
+								// the env's; domains_remap 'chat_api' moves it to the operator's domain. The setting has a value
+								// only where a local dev build of the tracker stands in for it (window._smartico_chat_dev).
+								// The env from the tracker's full key: this.label_api_key is cut to 36 characters, without the env
+								api_url: applyDomainRemap(
 									t.getLabelSetting(PublicLabelSettings.CHAT_API_URL) ||
-									CHAT_API_URL.replace('{ENV_ID}', SmarticoAPI.getEnvDnsSuffix(t.label_api_key)),
+										t.chat_api_url ||
+										CHAT_API_URL.replace('{ENV_ID}', SmarticoAPI.getEnvDnsSuffix(t.label_api_key)),
+								),
 								enabled:
 									CHAT_BETA_ENV_IDS.indexOf(SmarticoAPI.getEnvId(t.label_api_key)) !== -1 &&
 									String(t.getLabelSetting(PublicLabelSettings.CHAT_ENABLED)) === 'true',
