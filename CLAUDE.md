@@ -21,6 +21,26 @@ repo's Rollup) straight into the browser bundles served from CloudFront —
   - TSDoc/comments are stripped from the bundle — document generously; it's
     only runtime code that counts against size.
 
+## Build
+
+- `npm run build` is two steps: `build-helpers` (microbundle, `src/helpers.ts` -> `dist/helpers.js`, `dist/helpers.modern.mjs`) and
+  `build-root` (`scripts/build-root.mjs`, rollup -> `dist/index.js`, `dist/index.modern.mjs`). The root imports every helpers module
+  from `dist/helpers*` instead of bundling it, so enums, utils and the domain-remap state exist once. `npm start` runs both in watch mode.
+- `src/helpers-shared.ts` is the surface shared by both entries; `src/helpers.ts` adds the plain functions (`Base/LabelUrls`, `Base/DomainRemap`);
+  `src/index.ts` adds the API classes. `helpers/package.json` is the proxy that makes `@smartico/public-api/helpers` resolve (no `exports`
+  map on purpose: it would block deep imports such as `/dist/WSAPI/WSAPI`).
+- `scripts/root-exports.json` = `root` (the root runtime export list) + `helpersOnly` (functions kept off the root). The root re-exports all helpers names except `helpersOnly`; the build fails on any difference from `root`, so a new export (shared or helpers-only) needs a deliberate JSON update. Update it only for an intended root API change.
+- A module only the API layer uses (stateful or request-side) must be added to `ROOT_ONLY` in `scripts/build-root.mjs`; every other module
+  under `src/` is treated as helpers and imported from `dist/helpers*`. Names the root reads from helpers must be exported by helpers (build guard).
+  Example: `Chat/ChatClient` and `Chat/ChatHistory` are root-only, so `helpers-shared.ts` exports only `Chat/ChatErrorCode` and `Chat/ChatTypes`,
+  and `index.ts` exports `Chat/ChatClient`.
+- `src/Base/WSAPISync.ts` (helpers only) lists every public `WSAPI` method as sync or async and holds the synchronous answers
+  (`userProfileOf`, `leaderBoardSettingsOf`) that `WSAPI` itself uses. The tracker can load `WSAPI` lazily behind a stand-in built from these.
+  `test/wsapi-sync.test.mjs` fails when a public method is missing from the lists. A new method that does not return a Promise also needs
+  a synchronous answer in the tracker's stand-in: customers call such methods without `await`.
+- Tests: `npm run build && node --test --test-force-exit test/*.test.mjs` (and again with `SDK_BUILD=cjs`). `--test-force-exit` is needed
+  because the cache timer keeps node running.
+
 ## Documentation (`docs/`)
 
 The SDK ships a documentation set under `docs/`. It mixes **TypeDoc-generated
@@ -104,6 +124,9 @@ docs document), plus a visitor-mode `_smartico.vapi`. Consequences:
   `_smartico.api` only once the tracker bumps its dependency
   (`npm run bump-tracker`, i.e. `npm install @smartico/public-api@latest` in
   `../tracker`) and re-bundles.
+- The tracker and its `ach` widget import `@smartico/public-api/helpers`; only the tracker's `Smartico.ts` imports
+  the main entry. A helper they need is added to `/helpers` as a plain function, never as a new `SmarticoAPI` static
+  (any static pulls the whole API layer into their bundles).
 - `docs/SmarticoObject.md` documents the *other* half — the core `_smartico.*`
   methods that live in the tracker's `Smartico.ts`, not in this repo. Keeping it
   current means reading that tracker file (the `smr-api-tsdoc-final` batch diffs it).

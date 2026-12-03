@@ -1,4 +1,5 @@
 import { ClassId } from './Base/ClassId';
+import type { MessageSender } from './Base/MessageSender';
 import { ProtocolRequest } from './Base/ProtocolRequest';
 import { ProtocolResponse } from './Base/ProtocolResponse';
 import { SAWGetTemplatesResponse } from './MiniGames/SAWGetTemplatesResponse';
@@ -158,10 +159,10 @@ import { GetJackpotWinnersRequest } from './Jackpots/GetJackpotWinnersRequest';
 import { GetJackpotEligibleGamesRequest } from './Jackpots/GetJackpotEligibleGamesRequest';
 import { GetJackpotEligibleGamesResponse, GetJackpotEligibleGamesResponseTransform, JackpotEligibleGame, TGetJackpotEligibleGamesResponse } from './Jackpots/GetJackpotEligibleGamesResponse';
 import { DomainRemapEntry, applyDomainRemap, getDomainRemap, replaceSmrDomains, reverseDomainRemap, setDomainRemap, validateDomainRemap } from './Base/DomainRemap';
+import { getAvatarOriginUrl, getAvatarUrl, getCleanLabelApiKey, getEnvDnsSuffix, getEnvId, getPublicUrl, getPublicWsUrl, replaceSmrDomainsWithCloudfront } from './Base/LabelUrls';
+import { leaderBoardSettingsOf } from './Base/WSAPISync';
 import { GamePickGameInfo, GamePickRound, GamePickRoundBoard, GamePickUserInfo, GamesApiResponse } from './GamePick';
 
-const PUBLIC_API_URL = 'https://papi{ENV_ID}.smartico.ai/services/public';
-const C_SOCKET_PROD = 'wss://api{ENV_ID}.smartico.ai/websocket/services';
 /** The Social Chat server of the env, for a tracker that gives no host of its own build: no label setting holds it. */
 const CHAT_API_URL = 'https://chat-api{ENV_ID}.smartico.ai';
 /**
@@ -170,7 +171,6 @@ const CHAT_API_URL = 'https://chat-api{ENV_ID}.smartico.ai';
  */
 const CHAT_BETA_ENV_IDS = [8];
 const GAMES_API_URL = 'https://r-games-api.smr.vc';
-const AVATAR_DOMAIN = 'https://img{ENV_ID}.smr.vc';
 const DEFAULT_LANG_EN = 'EN';
 
 interface Tracker {
@@ -192,8 +192,6 @@ interface IOptions {
 	tracker?: Tracker;
 	brand_api_key?: string;
 }
-
-type MessageSender = (message: any, publicApuUrl?: string, expectCID?: ClassId) => Promise<any>;
 
 class SmarticoAPI {
 	private publicUrl: string;
@@ -251,16 +249,11 @@ class SmarticoAPI {
 	}
 
 	public static getEnvDnsSuffix(label_api_key: string): string {
-		let ENV_ID = label_api_key.length === 38 ? label_api_key.substring(37, 38) : '';
-
-		if (ENV_ID === '1' || ENV_ID === '2') {
-			ENV_ID = '';
-		}
-		return ENV_ID;
+		return getEnvDnsSuffix(label_api_key);
 	}
 
 	public static replaceSmrDomainsWithCloudfront<T>(value: string | { [key: string]: any }): T {
-		return replaceSmrDomains(value) as T;
+		return replaceSmrDomainsWithCloudfront<T>(value);
 	}
 
 	public static validateDomainRemap(entries: DomainRemapEntry[]): void {
@@ -284,28 +277,27 @@ class SmarticoAPI {
 	}
 
 	public static getEnvId(label_api_key: string): number {
-		return label_api_key.length === 38 ? parseInt(label_api_key.substring(37, 38), 10) : 2;
+		return getEnvId(label_api_key);
 	}
 
 	public static getCleanLabelApiKey(label_api_key: string): string {
-		return label_api_key.substring(0, 36);
+		return getCleanLabelApiKey(label_api_key);
 	}
 
 	public static getPublicUrl(label_api_key: string): string {
-		return PUBLIC_API_URL.replace('{ENV_ID}', SmarticoAPI.getEnvDnsSuffix(label_api_key));
+		return getPublicUrl(label_api_key);
 	}
 
 	public static getPublicWsUrl(label_api_key: string): string {
-		return C_SOCKET_PROD.replace('{ENV_ID}', SmarticoAPI.getEnvDnsSuffix(label_api_key));
+		return getPublicWsUrl(label_api_key);
 	}
 
 	public static getAvatarUrl(label_api_key: string): string {
-		const avatarUrl = AVATAR_DOMAIN.replace('{ENV_ID}', SmarticoAPI.getEnvDnsSuffix(label_api_key));
-		return SmarticoAPI.replaceSmrDomainsWithCloudfront(avatarUrl);
+		return getAvatarUrl(label_api_key);
 	}
 
 	public static getAvatarOriginUrl(label_api_key: string): string {
-		return AVATAR_DOMAIN.replace('{ENV_ID}', SmarticoAPI.getEnvDnsSuffix(label_api_key));
+		return getAvatarOriginUrl(label_api_key);
 	}
 
 	private async send<T>(message: any, expectCID?: ClassId, force_language?: string): Promise<T> {
@@ -1266,46 +1258,7 @@ class SmarticoAPI {
 	}
 
 	public leaderboardsGetSettings(): LeaderBoardSettingsT {
-		// Defaults match the default Smartico UI when the operator has not
-		// configured the gamification UI settings: avatars and levels are
-		// shown, other players' points are not.
-		const settings = this.getGamificationUISettings();
-
-		return {
-			hide_avatars: settings?.hide_avatars_leaderboards === true,
-			hide_levels: settings?.leaderboard_hide_levels === true,
-			// Deliberately asymmetric: points stay hidden unless the operator
-			// explicitly opted in by setting the flag to false. This mirrors the
-			// default Smartico UI, so a consumer rendering both surfaces agrees
-			// with it on an unconfigured label.
-			hide_other_points: settings?.leaderboard_hide_other_points !== false,
-		};
-	}
-
-	private getGamificationUISettings(): Record<string, any> {
-		if (!this.tracker) {
-			return null;
-		}
-
-		const parse = (raw: any): Record<string, any> => {
-			if (typeof raw !== 'string' || raw.length === 0) {
-				return null;
-			}
-
-			try {
-				const parsed = JSON.parse(raw);
-				return parsed && Object.keys(parsed).length ? parsed : null;
-			} catch (e) {
-				return null;
-			}
-		};
-
-		// Test accounts read the operator's test variant when one is configured;
-		// everyone else reads the live settings.
-		const isTestAccount = this.tracker.userPublicProps?.core_is_test_account === true;
-		const testSettings = isTestAccount ? parse(this.tracker.getLabelSetting(PublicLabelSettings.GAMIFICATION_UI_SETTINGS_TEST_V2)) : null;
-
-		return testSettings || parse(this.tracker.getLabelSetting(PublicLabelSettings.GAMIFICATION_UI_SETTINGS_V2));
+		return leaderBoardSettingsOf(this.tracker?.userPublicProps, (key) => this.tracker?.getLabelSetting(key));
 	}
 
 	public async levelsGet(user_ext_id: string, force_language?: string): Promise<GetLevelMapResponse> {
@@ -1926,5 +1879,6 @@ class SmarticoAPI {
 	}
 }
 
-export { SmarticoAPI, MessageSender };
+export { SmarticoAPI };
+export type { MessageSender };
 export type { DomainRemapEntry, DomainRemapPurpose } from './Base/DomainRemap';

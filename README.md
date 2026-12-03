@@ -315,3 +315,14 @@ npm link @smartico/public-api --legacy-peer-deps
 # when you are done
 npm unlink @smartico/public-api --legacy-peer-deps && npm install @smartico/public-api --legacy-peer-deps
 ```
+
+## Helpers entry (`@smartico/public-api/helpers`)
+
+Everything the package exports except the API classes (`SmarticoAPI`, `WSAPI`, `OCache`, `CookieStore`, `ChatClient`): enums, protocol types, utils (`CoreUtils`, `TournamentUtils`, ...) and plain-function versions of the `SmarticoAPI` static helpers (`getEnvId`, `applyDomainRemap`, `setDomainRemap`, ...). Import it when you do not need the API classes, so they stay out of your bundle.
+
+```javascript
+import { ClassId, CoreUtils, getEnvId } from '@smartico/public-api/helpers'; // bundlers
+const { ClassId } = require('@smartico/public-api/helpers');                // CommonJS
+```
+
+The root entry is built on top of it, so when both resolve to this package they share one instance (a domain remap set through either is seen by both). In native Node ESM use `import ... from '@smartico/public-api/dist/helpers.modern.mjs'`; that is a separate instance from the CommonJS root entry.
