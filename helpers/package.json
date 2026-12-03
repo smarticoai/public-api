@@ -1,0 +1,8 @@
+{
+	"name": "@smartico/public-api-helpers",
+	"private": true,
+	"description": "Proxy for '@smartico/public-api/helpers': everything except the API classes. Resolves without an exports map, so deep imports of the package keep working.",
+	"main": "../dist/helpers.js",
+	"module": "../dist/helpers.modern.mjs",
+	"types": "../dist/helpers.d.ts"
+}

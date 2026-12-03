@@ -7,11 +7,16 @@
 	"module": "dist/index.modern.mjs",
 	"source": "src/index.ts",
 	"files": [
-		"dist"
+		"dist",
+		"helpers"
 	],
 	"scripts": {
-		"build": "microbundle --no-compress --format modern,cjs",
-		"start": "microbundle watch --no-compress --format modern,cjs",
+		"build": "npm run build-helpers && npm run build-root",
+		"build-helpers": "microbundle -i src/helpers.ts -o dist/helpers.js --no-compress --format modern,cjs",
+		"build-root": "node scripts/build-root.mjs",
+		"start": "npm-run-all -p start-helpers start-root",
+		"start-helpers": "microbundle watch -i src/helpers.ts -o dist/helpers.js --no-compress --format modern,cjs",
+		"start-root": "node scripts/build-root.mjs --watch",
 		"link": "npm link",
 		"dev": "npm-run-all link start",
 		"unlink": "npm unlink",
@@ -43,6 +48,8 @@
 		"microbundle": "0.15.0",
 		"npm-run-all": "4.1.5",
 		"playwright": "^1.62.1",
+		"rollup": "2.79.2",
+		"rollup-plugin-typescript2": "0.29.0",
 		"typedoc": "^0.28.17",
 		"typedoc-plugin-markdown": "^4.11.0",
 		"typedoc-plugin-merge-modules": "^7.0.0",

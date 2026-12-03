@@ -14,6 +14,8 @@
 	"typedocOptions": {
 		"name": "Smartico API documentation",
 		"entryPoints": [
+			"src/Base/LabelUrls.ts",
+			"src/Base/DomainRemap.ts",
 			"src/WSAPI/WSAPIBase.ts",
 			"src/WSAPI/WSAPIUser.ts",
 			"src/WSAPI/WSAPIGeneral.ts",
