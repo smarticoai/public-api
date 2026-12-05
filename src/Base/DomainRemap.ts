@@ -66,28 +66,29 @@ let remapEntries: DomainRemapEntry[] = null;
 let remapForward: Rewriter = null;
 let remapReverse: Rewriter = null;
 
+/**
+ * Rewrites every string inside `value`; the input is never changed (a changed object or array is copied, an unchanged
+ * one comes back as it is). A walk, not JSON.stringify + replace + JSON.parse: a Node server that read the answer
+ * with one parse paid a second serialise and parse per answer (2026-12-05 env4 mail load: ~4 % of the ai CPU).
+ */
 const rewriteValue = <T>(value: T, rewrite: Rewriter): T => {
-	if (!value) {
-		return value;
+	if (typeof value === 'string') {
+		return rewrite(value) as unknown as T;
 	}
-
-	const isString = typeof value === 'string';
-	const source = isString ? (value as unknown as string) : JSON.stringify(value);
-	const replaced = rewrite(source);
-
-	if (replaced === source) {
-		return value;
+	if (value && typeof value === 'object') {
+		let out: any = value;
+		for (const k in value) {
+			const v = rewriteValue(value[k], rewrite);
+			if (v !== value[k]) {
+				if (out === value) {
+					out = Array.isArray(value) ? value.slice() : { ...value };
+				}
+				out[k] = v;
+			}
+		}
+		return out;
 	}
-
-	if (isString) {
-		return replaced as unknown as T;
-	}
-
-	try {
-		return JSON.parse(replaced);
-	} catch (err) {
-		return value;
-	}
+	return value;
 };
 
 const replaceSmrHosts = (s: string): string => {
