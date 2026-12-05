@@ -18,6 +18,14 @@ import { WSAPIBase } from './WSAPIBase';
 // Cache-key part for an id filter; callers sometimes pass a single id instead of an array.
 const idsKey = (ids: unknown): string => (Array.isArray(ids) ? ids.join(',') : ids == null ? '' : String(ids));
 
+// A segment id as the server compares it: a number. A numeric text ("123", read from an HTML attribute) is taken; anything
+// else is refused, because the server answers an id it cannot read with a plain "not matching".
+const segmentId = (v: unknown): number => {
+	const id = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+	if (typeof id !== 'number' || !Number.isInteger(id)) throw new Error(`segment id must be a number, got ${JSON.stringify(v)}`);
+	return id;
+};
+
 /** @group User */
 export class WSAPIUser extends WSAPIBase {
 	/**
@@ -188,11 +196,17 @@ export class WSAPIUser extends WSAPIBase {
 	 * @param segment_id  The segment ID. Segment IDs are label-scoped;
 	 *                    the same numeric ID can refer to different
 	 *                    segments under different labels. Use the IDs
-	 *                    configured for your label.
+	 *                    configured for your label. A numeric string
+	 *                    (`"123"`, e.g. read from an HTML attribute) is
+	 *                    accepted as the number.
 	 * @returns           `true` if the user currently matches the
 	 *                    segment, `false` otherwise. `false` also covers
 	 *                    the "segment doesn't exist for this label"
 	 *                    case — these are not distinguishable.
+	 * @throws            (the promise rejects) when `segment_id` is not a
+	 *                    number or a numeric string — for example an
+	 *                    array: pass several IDs to
+	 *                    {@link checkSegmentListMatch} instead.
 	 *
 	 * @example
 	 * ```ts
@@ -212,9 +226,11 @@ export class WSAPIUser extends WSAPIBase {
 	 * });
 	 * ```
 	 */
-	public async checkSegmentMatch(segment_id: number): Promise<boolean> {
-		const r = await this.api.coreCheckSegments(this.userExtId, [segment_id]);
-		if (r && r.find((s) => s.segment_id === segment_id && s.is_matching)) {
+	public async checkSegmentMatch(segment_id: number | string): Promise<boolean> {
+		if (Array.isArray(segment_id)) throw new Error('checkSegmentMatch takes one segment id; pass several to checkSegmentListMatch');
+		const id = segmentId(segment_id);
+		const r = await this.api.coreCheckSegments(this.userExtId, [id]);
+		if (r && r.find((s) => s.segment_id === id && s.is_matching)) {
 			return true;
 		} else {
 			return false;
@@ -259,11 +275,16 @@ export class WSAPIUser extends WSAPIBase {
 	 * @param segment_ids  Array of segment IDs to check. Duplicates are
 	 *                     silently de-duplicated server-side. Segment IDs
 	 *                     are label-scoped — use the IDs configured for
-	 *                     your label.
+	 *                     your label. The IDs may also be passed as
+	 *                     separate arguments (`checkSegmentListMatch(1, 2)`),
+	 *                     and a numeric string (`"123"`) is accepted as the
+	 *                     number.
 	 * @returns            Array of `{ segment_id, is_matching }` results.
 	 *                     Order is NOT guaranteed; correlate by
 	 *                     `segment_id`. Length may be less than the input
 	 *                     when duplicate IDs were sent.
+	 * @throws             (the promise rejects) when any ID is not a number
+	 *                     or a numeric string; nothing is sent.
 	 *
 	 * @example
 	 * ```ts
@@ -283,8 +304,9 @@ export class WSAPIUser extends WSAPIBase {
 	 * // Cache the result map for the session; refresh on material state changes.
 	 * ```
 	 */
-	public async checkSegmentListMatch(segment_ids: number[]): Promise<TSegmentCheckResult[]> {
-		return await this.api.coreCheckSegments(this.userExtId, Array.isArray(segment_ids) ? segment_ids : [segment_ids]);
+	public async checkSegmentListMatch(segment_ids: (number | string)[] | number | string, ...more: (number | string)[]): Promise<TSegmentCheckResult[]> {
+		const ids = (Array.isArray(segment_ids) ? segment_ids : [segment_ids]).concat(more).map(segmentId);
+		return await this.api.coreCheckSegments(this.userExtId, ids);
 	}
 
 	/**
