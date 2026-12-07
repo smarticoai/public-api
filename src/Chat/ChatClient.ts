@@ -7,6 +7,7 @@ import {
 	ChatFeatures,
 	ChatLimits,
 	ChatMe,
+	ChatMemberResult,
 	ChatMembersResult,
 	ChatMessage,
 	ChatOlderResult,
@@ -395,6 +396,13 @@ export class ChatClient {
 		return { ...x, members: x.members || [], more: !!x.more };
 	}
 
+	public async getMember(id: number, uid: string): Promise<ChatMemberResult> {
+		const g = await this.ready();
+		if (g) return no(g, { member: null });
+		const x = await this.call<ChatMemberResult>('GET', `/rooms/${id}/members/${encodeURIComponent(uid)}`);
+		return { ...x, member: x.member || null };
+	}
+
 	/** The gate and the session, then the label's switch: `0` when a private chat call can be made. */
 	private async direct(): Promise<E> {
 		return (await this.ready()) || (this.features && this.features.dm ? OK : NOT_ENABLED);
@@ -425,6 +433,11 @@ export class ChatClient {
 				}
 			});
 			if (changed) this.emitRooms();
+			// a block from a profile has no private chat to show it: the list in `me` does, here and after a reload
+			if (this.me) {
+				const others = (this.me.blocked_uids || []).filter((u) => u !== uid);
+				this.setMe({ ...this.me, blocked_uids: blocked ? others.concat(uid) : others });
+			}
 		}
 		return x;
 	}
@@ -869,8 +882,7 @@ export class ChatClient {
 				break;
 			}
 			case 'me':
-				this.me = d;
-				this.emitStatus();
+				this.setMe(d);
 				break;
 			case 'presence': {
 				const r = this.rooms.get(d.room_id);
@@ -1067,16 +1079,39 @@ export class ChatClient {
 	}
 
 	private list(): ChatRoom[] {
-		return copy(Array.from(this.rooms.values()).sort((a, b) => a.sort - b.sort || a.room_id - b.room_id));
+		const rooms = copy(Array.from(this.rooms.values()).sort((a, b) => a.sort - b.sort || a.room_id - b.room_id));
+		for (const r of rooms) {
+			if (r.kind !== 'dm' && r.last_message && this.hides(r.last_message)) r.last_message = null;
+		}
+		return rooms;
+	}
+
+	/** A message of a player this player blocked; left out of every room but a private chat with them. */
+	private hides(m: ChatMessage): boolean {
+		const blocked = this.me && this.me.blocked_uids;
+		return !!blocked && blocked.length > 0 && !!m.author && blocked.indexOf(m.author.uid) !== -1;
+	}
+
+	/** `me` changed: a new blocked list changes what every room shows. */
+	private setMe(me: ChatMe): void {
+		const before = (this.me && this.me.blocked_uids) || [];
+		this.me = me;
+		this.emitStatus();
+		const after = me.blocked_uids || [];
+		if (before.length !== after.length || before.some((u) => after.indexOf(u) === -1)) {
+			this.emitRooms();
+			this.held.forEach((_, id) => this.emitRoom(id));
+		}
 	}
 
 	private view(id: number, err: E = OK): ChatRoomView {
 		const r = this.rooms.get(id);
 		const h = this.held.get(id);
+		const all = h ? h.m.concat(h.p) : [];
 		return copy({
 			err_code: err,
 			room: r || null,
-			messages: h ? h.m.concat(h.p) : [],
+			messages: r && r.kind === 'dm' ? all : all.filter((m) => !this.hides(m)),
 			more_before: !!h && h.more,
 			online: { count: r ? r.online_count : 0, uids: h ? h.online : [] },
 		});

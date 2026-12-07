@@ -104,6 +104,11 @@ export interface ChatMe extends ChatUser {
 	 * Private chats the player already has go on either way.
 	 */
 	dm_incoming?: boolean;
+	/**
+	 * Players this player blocked. Absent on a site without private chats. Their messages are left out of the rooms
+	 * this SDK shows (not of a private chat with them); an unblock shows them again.
+	 */
+	blocked_uids?: string[];
 }
 
 /** A player in a room's member list. */
@@ -231,6 +236,11 @@ export interface ChatEnsureResult extends ChatResult {
 export interface ChatOlderResult extends ChatResult {
 	/** There are still older messages to load. */
 	more_before: boolean;
+}
+
+/** Answer of `chatGetMember`: the player as that room shows them, or null when the service does not know them. */
+export interface ChatMemberResult extends ChatResult {
+	member: ChatMember | null;
 }
 
 /** Answer of `chatGetMembers`. */

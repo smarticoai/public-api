@@ -1,6 +1,7 @@
 import { ChatErrorCode } from '../Chat/ChatErrorCode';
 import {
 	ChatEnsureResult,
+	ChatMemberResult,
 	ChatMembersResult,
 	ChatOlderResult,
 	ChatReportReason,
@@ -474,6 +475,39 @@ export class WSAPIChat extends WSAPIInbox {
 	}
 
 	/**
+	 * Returns one player as a room shows them: name, avatar, role in the room and whether they are online now.
+	 * For a profile card opened from a message author or from the header of a private chat.
+	 *
+	 * @remarks
+	 * The actions of the card are other methods: {@link chatStartDirect} (only when `features.dm` of
+	 * {@link chatGetStatus} is `true`, and not inside a private chat), {@link chatBlockUser} (only with `features.dm`;
+	 * the current state is whether the uid is in `me.blocked_uids` of {@link chatGetStatus}) and
+	 * {@link chatReportMessage} (for the message the card was opened from, never in a private chat).
+	 *
+	 * **UI guidance**: see [UI Guide — `chatGetMember`](../../docs/ui/chat/UIGuide_chatGetMember.md).
+	 *
+	 * **Errors**: `BAD_REQUEST` when `uid` is not a player id; `ROOM_NOT_FOUND`, `NO_ACCESS`, `BANNED`, `NETWORK`.
+	 *
+	 * @param params         The room and the player.
+	 * @param params.room_id Id of the room the card is opened in.
+	 * @param params.uid     `uid` of the player, from `message.author` or `room.peer`.
+	 *
+	 * @returns Promise resolving to `{ err_code, member }`; `member` is null on an error and when the service does
+	 * not know the player (show the name the message carries).
+	 *
+	 * @example
+	 * ```ts
+	 * const r = await window._smartico.api.chatGetMember({ room_id: 12, uid: message.author.uid });
+	 * if (r.err_code === 0 && r.member) {
+	 *   console.log('[smartico] profile card:', r.member.name, r.member.role, r.member.online ? 'online' : 'offline');
+	 * }
+	 * ```
+	 */
+	public chatGetMember({ room_id, uid }: { room_id: number; uid: string }): Promise<ChatMemberResult> {
+		return this.api.chat().getMember(room_id, uid);
+	}
+
+	/**
 	 * Reports a message to the moderators of the site.
 	 *
 	 * @remarks
@@ -624,7 +658,9 @@ export class WSAPIChat extends WSAPIInbox {
 	 *
 	 * @remarks
 	 * The private chat with that player then carries `peer_blocked: true` for the current player; show
-	 * "Unblock" instead of the composer.
+	 * "Unblock" instead of the composer. The player's uid is also in `me.blocked_uids` of {@link chatGetStatus}
+	 * (every tab, and after a reload), so a profile card shows Block or Unblock without a private chat, and the
+	 * blocked player's messages are left out of every other room until the unblock.
 	 *
 	 * @param params         The other player and the new state.
 	 * @param params.uid     Public id of the other player.
