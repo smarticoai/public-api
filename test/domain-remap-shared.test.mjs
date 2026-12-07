@@ -41,9 +41,11 @@ test('the helpers proxy folder resolves', () => {
 	assert.equal(viaProxy.SmarticoAPI, undefined);
 });
 
-test('root does not expose the helpers-only functions', () => {
-	assert.equal(root.setDomainRemap, undefined);
-	assert.equal(root.getEnvId, undefined);
+test('root exposes the helper functions, the same objects as helpers', () => {
+	for (const n of ['setDomainRemap', 'applyDomainRemap', 'getEnvId', 'getPublicUrl', 'getAvatarUrl']) {
+		assert.equal(typeof root[n], 'function', n);
+		assert.strictEqual(root[n], helpers[n], n);
+	}
 });
 
 test('static helpers agree between entries', () => {

@@ -5,6 +5,9 @@ export type { ProtocolResponse } from './Base/ProtocolResponse';
 export * from './ILogger';
 export * from './SmarticoGlobal';
 export type { MessageSender } from './Base/MessageSender';
+// Plain-function versions of the SmarticoAPI statics (SmarticoAPI delegates to them).
+export * from './Base/DomainRemap';
+export * from './Base/LabelUrls';
 
 export type {
 	TAchCategory, TActivityLog, TActivityLogEntry, TAvatarCustomized, TAvatarDefinition, TAvatarPrompt,

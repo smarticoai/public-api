@@ -1,4 +1,4 @@
-import { userProfileOf } from '../Base/WSAPISync';
+import { CoreUtils } from '../Core';
 import { ECacheContext, OCache } from '../OCache';
 import { ActivityLogActivities } from '../ActivityLog';
 import {
@@ -142,7 +142,9 @@ export class WSAPIUser extends WSAPIBase {
 	 */
 	public getUserProfile(): TUserProfile {
 		if (this.api.tracker) {
-			return userProfileOf(this.api.tracker.userPublicProps, this.api.avatarDomain);
+			const o: TUserProfile = Object.assign({}, this.api.tracker.userPublicProps);
+			o.avatar_url = CoreUtils.avatarUrl(this.api.tracker.userPublicProps.avatar_id, this.api.avatarDomain);
+			return o;
 		} else {
 			throw new Error('Tracker is not initialized, cannot getUserProfile');
 		}

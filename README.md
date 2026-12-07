@@ -318,7 +318,7 @@ npm unlink @smartico/public-api --legacy-peer-deps && npm install @smartico/publ
 
 ## Helpers entry (`@smartico/public-api/helpers`)
 
-Everything the package exports except the API classes (`SmarticoAPI`, `WSAPI`, `OCache`, `CookieStore`, `ChatClient`): enums, protocol types, utils (`CoreUtils`, `TournamentUtils`, ...) and plain-function versions of the `SmarticoAPI` static helpers (`getEnvId`, `applyDomainRemap`, `setDomainRemap`, ...). Import it when you do not need the API classes, so they stay out of your bundle.
+Everything the package exports except the API classes (`SmarticoAPI`, `WSAPI`, `OCache`, `CookieStore`, `ChatClient`): enums, protocol types, utils (`CoreUtils`, `TournamentUtils`, ...) and plain-function versions of the `SmarticoAPI` static helpers (`getEnvId`, `applyDomainRemap`, `setDomainRemap`, ...; the root entry exports these functions too). Import it when you do not need the API classes, so they stay out of your bundle.
 
 ```javascript
 import { ClassId, CoreUtils, getEnvId } from '@smartico/public-api/helpers'; // bundlers
@@ -326,3 +326,5 @@ const { ClassId } = require('@smartico/public-api/helpers');                // C
 ```
 
 The root entry is built on top of it, so when both resolve to this package they share one instance (a domain remap set through either is seen by both). In native Node ESM use `import ... from '@smartico/public-api/dist/helpers.modern.mjs'`; that is a separate instance from the CommonJS root entry.
+
+Since this version the CommonJS root (`dist/index.js`) is ES2017 (native classes and `async`), like the ESM build: `SmarticoAPI` and `WSAPI` must be created with `new`, and their methods are not enumerable. A tool that copies `dist/index.js` alone must also copy `dist/helpers.js`, which it requires.

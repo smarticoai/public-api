@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-// The root entry imports its helpers through the package's own name ('@smartico/public-api/helpers').
+// The root entry imports its helpers by relative path ('./helpers.js', './helpers.modern.mjs'); the package's own name is allowed too.
 const declared = [pkg.name, ...Object.keys(pkg.dependencies || {})];
 
 test('the dist files import only declared dependencies', () => {

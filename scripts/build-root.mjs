@@ -4,7 +4,7 @@
 // only the API layer. (microbundle cannot do this: --external matches raw specifiers only and cannot rewrite relative ones.)
 //
 // Guards (the build throws): every name the root reads from helpers exists there; the root's runtime export names equal
-// scripts/root-exports.json ("root"; "helpersOnly" lists the helpers-only functions kept off the root). Changing the root API on purpose = update that file.
+// scripts/root-exports.json ("root"; "helpersOnly" lists helpers names kept off the root, empty today). Changing the root API on purpose = update that file.
 import { rollup, watch } from 'rollup';
 import typescript from 'rollup-plugin-typescript2';
 import fs from 'node:fs';
@@ -39,14 +39,30 @@ const config = (format, file, helpersId, names) => ({
 	external: (id) => id !== 'tslib' && !id.startsWith('.') && !path.isAbsolute(id),
 	plugins: [
 		{
-			// The root's `export *` of the shared surface becomes an explicit list, so the helpers-only functions
-			// (DomainRemap, LabelUrls) do not leak onto the root. The list is the stored root API that helpers provides.
+			// The root's `export *` of the shared surface becomes an explicit list of the helpers names (minus any
+			// "helpersOnly" name), read from the built dist/helpers.js.
 			name: 'shared-names',
 			transform(code, id) {
 				if (id !== path.join(SRC, 'index.ts')) return null;
+				// Watch mode: a rebuilt dist/helpers.js re-runs this transform, so a new helpers export reaches the root.
+				this.addWatchFile(path.join(ROOT, 'dist/helpers.js'));
 				const out = code.replace(SHARED_EXPORT, `export { ${names().join(', ')} } from './helpers';`);
 				if (out === code) throw new Error(`build-root: "${SHARED_EXPORT}" not found in src/index.ts`);
 				return out;
+			},
+		},
+		{
+			// A root module must import helpers modules by name: the import is rewritten to the whole helpers entry,
+			// so `import * as X from './Base/DomainRemap'` would get every helpers export, not that module's.
+			name: 'no-namespace-helpers',
+			transform(code, id) {
+				if (!id.startsWith(SRC)) return null;
+				for (const m of code.matchAll(/import\s+\*\s+as\s+\w+\s+from\s+['"](\.[^'"]+)['"]/g)) {
+					const f = resolveFile(path.resolve(path.dirname(id), m[1]));
+					const rel = f && f.startsWith(SRC) ? path.relative(SRC, f).split(path.sep).join('/') : null;
+					if (rel && !ROOT_ONLY.some((r) => r.test(rel))) throw new Error(`build-root: ${path.relative(SRC, id)} imports helpers module ${rel} as a namespace; import the names instead`);
+				}
+				return null;
 			},
 		},
 		{
@@ -73,7 +89,7 @@ const config = (format, file, helpersId, names) => ({
 });
 
 const configs = () => {
-	// Root re-exports everything helpers has, except the helpers-only functions: a new shared export lands on the root
+	// Root re-exports everything helpers has, except "helpersOnly" names: a new shared export lands on the root
 	// automatically (and then fails the export-list guard until root-exports.json is updated on purpose).
 	const names = () => helpersNames().filter((n) => !HELPERS_ONLY.includes(n));
 	return [config('cjs', path.join(ROOT, 'dist/index.js'), './helpers.js', names), config('es', path.join(ROOT, 'dist/index.modern.mjs'), './helpers.modern.mjs', names)];
@@ -112,18 +128,24 @@ const importedFrom = (code, format) => {
 
 if (!WATCH) {
 	const imported = new Set();
-	for (const c of configs()) {
-		const bundle = await rollup(c);
-		const { output } = await bundle.write(c.output);
-		importedFrom(output[0].code, c.output.format).forEach((n) => imported.add(n));
+	try {
+		for (const c of configs()) {
+			const bundle = await rollup(c);
+			const { output } = await bundle.write(c.output);
+			importedFrom(output[0].code, c.output.format).forEach((n) => imported.add(n));
+		}
+		check(imported);
+	} catch (err) {
+		// Leave no root bundle behind that failed a guard, so it cannot be published by a later `npm publish`.
+		for (const f of ['index.js', 'index.js.map', 'index.modern.mjs', 'index.modern.mjs.map']) fs.rmSync(path.join(ROOT, 'dist', f), { force: true });
+		throw err;
 	}
-	check(imported);
 } else {
 	const waitHelpers = async () => {
 		while (!fs.existsSync(path.join(ROOT, 'dist/helpers.js'))) await new Promise((r) => setTimeout(r, 500));
 	};
 	await waitHelpers();
-	const w = watch(configs().map((c) => ({ ...c, watch: { include: SRC + '**' } })));
+	const w = watch(configs().map((c) => ({ ...c, watch: { include: [SRC + '**', path.join(ROOT, 'dist/helpers.js')] } })));
 	w.on('event', (e) => {
 		if (e.code === 'ERROR') console.error(e.error);
 		if (e.code === 'END') {
