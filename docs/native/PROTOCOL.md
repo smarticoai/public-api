@@ -10,8 +10,11 @@ This document describes the low-level protocol for communicating with Smartico b
 
 - [Connection Lifecycle](#connection-lifecycle)
   - [Ping / Pong](#ping--pong)
+  - [One connection](#one-connection)
+  - [Compression](#compression)
   - [Init](#init)
     - [Protocol version](#protocol-version)
+    - [Stored settings](#stored-settings)
   - [Identify](#identify)
   - [Login](#login)
   - [Logout](#logout)
@@ -171,6 +174,24 @@ WebSocket keepalive mechanism. The server sends `PING` (cid: 1), the client must
 
 ---
 
+## One connection
+
+- Open one connection per app and share it between all screens.
+- When the app returns from the background, reconnect only if the connection was closed.
+- After an unexpected close, reconnect with a growing delay, for example 1, 2, 4 and 8 seconds, then every 30 seconds.
+- After a reconnect, ask again only for the data the open screen shows. Send the stored hash of the [settings](#stored-settings) and of the [level map](#getlevels), so the server does not send unchanged data again.
+- Ask for a list when its screen opens. Server pushes carry the changes. [CLIENT_PUBLIC_PROPERTIES_CHANGED_EVENT](#client_public_properties_changed_event) carries the new points and level. [SAW_SPINS_COUNT_PUSH](#saw_spins_count_push) carries the new spin count of one mini-game. To get that mini-game's details, ask for it alone with `saw_template_ids`. See [getMiniGames](#getminigames).
+
+---
+
+## Compression
+
+The server supports WebSocket compression, `permessage-deflate` from RFC 7692. Use a WebSocket library that offers it in the handshake.
+
+To check it, look at the handshake response. It must contain the header `Sec-WebSocket-Extensions: permessage-deflate`.
+
+---
+
 ## Init
 
 First message after WebSocket connection is established. Identifies the label (operator) and brand.
@@ -184,7 +205,9 @@ First message after WebSocket connection is established. Identifies the label (o
 | `label_key` | `string` | Public API key for the label |
 | `brand_key` | `string` | Brand key (optional, `null` if not used) |
 | `device_id` | `string` | Unique device identifier (persisted across sessions) |
+| `session_id` | `string` | A new random id for each app session, for example a UUID. Must not be empty. The server refuses an `INIT` without it |
 | `pv` | `number` | Protocol version for this connection (optional, recommended: `2`). Without it the server uses version 1 — see [Protocol version](#protocol-version) |
+| `hash_code` | `string` | Optional. The `hash_code` of the settings you stored from an earlier `INIT_RESPONSE`. Leave it out when you have no stored copy. See [Stored settings](#stored-settings) |
 
 **Example:**
 
@@ -194,7 +217,9 @@ First message after WebSocket connection is established. Identifies the label (o
   "label_key": "your_label_api_key",
   "brand_key": null,
   "device_id": "550e8400-e29b-41d4-a716-446655440000",
-  "pv": 2
+  "session_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "pv": 2,
+  "hash_code": "8c2f4e1a"
 }
 ```
 
@@ -206,7 +231,8 @@ First message after WebSocket connection is established. Identifies the label (o
 |-------|------|-------------|
 | `errCode` | `number` | Error code (`0` = success) |
 | `errMsg` | `string` | Error message (optional) |
-| `settings` | `object` | Label settings (key-value map) |
+| `settings` | `object` | Label settings, a key-value map. `{}` when they equal the stored copy whose `hash_code` you sent. See [Stored settings](#stored-settings) |
+| `hash_code` | `string \| null` | Hash of these settings. Store it with them and send it in the next `INIT`. `null` means you drop the stored copy |
 | `products` | `number[]` | Enabled product types for this label |
 | `label_id` | `number` | Internal label ID |
 | `payload.pv` | `number` | Protocol version the server agreed to. Missing = version 1 |
@@ -221,7 +247,11 @@ First message after WebSocket connection is established. Identifies the label (o
     "PUBLIC_API_URL": "https://api.smartico.ai"
   },
   "products": [1, 2],
-  "label_id": 123
+  "label_id": 123,
+  "hash_code": "8c2f4e1a",
+  "payload": {
+    "pv": 2
+  }
 }
 ```
 
@@ -239,6 +269,40 @@ What version 2 changes:
 | `717` GET_SAW_HISTORY_RESPONSE | Rows have no `template`; they carry `saw_game_type_id`, `saw_template_name`, `saw_template_thumbnail` and the won `prize` instead. Max 50 rows per page |
 
 A single request can send its own `pv` (e.g. `"pv": 1`) to get the version 1 shape for that request only.
+
+On version 1, the server may send a short mini-game list, with only `saw_template_id` and `spin_count` for each mini-game. An app that shows mini-games sends `"pv": 2`.
+
+### Stored settings
+
+Store `settings` with their `hash_code`, so the server does not send them again on the next connection:
+
+1. On an `INIT_RESPONSE` with `settings` and a `hash_code`, store both. Keep one copy per `label_key` and `brand_key`.
+2. In the next `INIT`, send the stored `hash_code`.
+3. Read the response:
+
+| `INIT_RESPONSE` | What to do |
+|-----------------|------------|
+| `settings: {}` and the `hash_code` you sent | The settings are unchanged. Use the stored copy whose `hash_code` you sent |
+| `settings` and a `hash_code` | The settings changed. Use them and store them with the new `hash_code` |
+| `hash_code: null` | Drop the stored copy and use `settings` as sent |
+
+`hash_code` is an opaque string. Store and compare it as is.
+
+**Example of unchanged settings:**
+
+```json
+{
+  "cid": 4,
+  "errCode": 0,
+  "settings": {},
+  "products": [1, 2],
+  "label_id": 123,
+  "hash_code": "8c2f4e1a",
+  "payload": {
+    "pv": 2
+  }
+}
+```
 
 ---
 
@@ -1064,7 +1128,22 @@ Get list of all levels defined in the system.
 
 **Fields:**
 
-No method-specific fields. Send only the common fields (see [Common Message Fields](#common-message-fields)).
+| Field | Type | Description |
+|-------|------|-------------|
+| `hash_code` | `string` | Optional. The `hash_code` of the level map you stored from an earlier response. Leave it out when you have no stored copy |
+
+**Example with a stored level map:**
+
+```json
+{
+  "cid": 500,
+  "uuid": "550e8400-e29b-41d4-a716-446655440001",
+  "ts": 1704067200000,
+  "hash_code": "9f86d081884c7d659a2feaa0c55ad015"
+}
+```
+
+Ask for the level map when the levels screen opens, after the language changes and after a reconnect. New points and the current level come in [CLIENT_PUBLIC_PROPERTIES_CHANGED_EVENT](#client_public_properties_changed_event).
 
 ---
 
@@ -1114,7 +1193,29 @@ No method-specific fields. Send only the common fields (see [Common Message Fiel
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `levels` | [`Level[]`](../api/interfaces/Level.md) | Array of level objects |
+| `levels` | [`Level[]`](../api/interfaces/Level.md) | Array of level objects. Empty when the map equals the stored copy whose `hash_code` you sent |
+| `hash_code` | `string \| null` | Hash of this level map. Store it with the map and send it in the next request. `null` means you drop the stored copy |
+
+**Stored level map.** Read the response:
+
+| Response | What to do |
+|----------|------------|
+| `levels: []` and the `hash_code` you sent | The map is unchanged. Use the stored copy |
+| `levels` and a `hash_code` | The map changed. Use it and store it with the new `hash_code` |
+| `hash_code: null` | Drop the stored copy and use `levels` as sent |
+
+Keep one stored copy per user and language.
+
+**Example of an unchanged level map:**
+
+```json
+{
+  "cid": 501,
+  "errCode": 0,
+  "levels": [],
+  "hash_code": "9f86d081884c7d659a2feaa0c55ad015"
+}
+```
 
 ---
 
