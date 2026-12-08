@@ -329,9 +329,12 @@ export class WSAPIMiniGames extends WSAPIRaffles {
 	 *   `TMiniGamePlayResult`) marks the period start.
 	 * - `40007` (`SAW_TEMPLATE_NOT_ACTIVE`) — template outside its
 	 *   active time window.
-	 * - `40009` (`SAW_NOT_IN_SEGMENT`) — user fails the template's
-	 *   visibility segment check, OR (for lootbox variants) the day's
-	 *   prize pool is empty.
+	 * - `40006` (`USER_NOT_IN_SEGMENT`) — user is outside the template's
+	 *   audience. Such a template is never in the {@link getMiniGames}
+	 *   list, so this usually means the list is stale: hide the
+	 *   template and refresh the list.
+	 * - `40009` (`SAW_NOT_IN_SEGMENT`) — lootbox variants only: the
+	 *   day's prize pool is empty.
 	 * - `40011` (`SAW_NO_BALANCE_GEMS`) — insufficient gems.
 	 * - `40012` (`SAW_NO_BALANCE_DIAMONDS`) — insufficient diamonds.
 	 * - `-40001` (`SAW_VISITOR_STOP_SPIN_REQUEST`) — visitor session

@@ -16,7 +16,9 @@ export enum SAWSpinErrorCode {
 	SAW_TEMPLATE_NOT_ACTIVE = 40007,
 	/** Special code for the 'visitor' mode */
 	SAW_VISITOR_STOP_SPIN_REQUEST = -40001,
-	/** User is not in the segment */
+	/** User is outside the mini-game's audience ("Who can see"), so the game is not in their list and cannot be played */
+	USER_NOT_IN_SEGMENT = 40006,
+	/** Lootbox only: there is no prize for the user today */
 	SAW_NOT_IN_SEGMENT = 40009,
 	/** User doesn't have enough gems to play. In case buy in type for the game is 'gems' based */
 	SAW_NO_BALANCE_GEMS = 40011,

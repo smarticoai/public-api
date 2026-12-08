@@ -66,7 +66,8 @@ UI behavior per `err_code`:
 | `40003` (insufficient points) | Disable Play; show insufficient-balance UI naming the deficit. |
 | `40004` (max spins reached) | Show countdown to next available spin. `first_spin_in_period` is on the batch result type; for the single-play path, derive next-available from `template.next_available_spin_ts`. |
 | `40007` (template not active) | Disable / hide the template. |
-| `40009` (segment mismatch / lootbox empty for today) | Hide the template OR show "Not available today" for lootboxes. |
+| `40006` (user outside the template's audience) | Hide the template and refresh `getMiniGames`: your list is stale. |
+| `40009` (lootbox only: no prize for today) | Show "Not available today". |
 | `40011` / `40012` (insufficient gems / diamonds) | Same as `40003` for the matching currency. |
 | `-40001` (visitor stopped) | Silently end the game; no prize modal. Default Smartico UI doesn't surface this as an error. |
 | Other non-zero | Show generic error toast. Allow retry. |
