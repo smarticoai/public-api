@@ -271,6 +271,13 @@ export interface ChatUiState {
 	corner?: 'br' | 'bl' | 'tr' | 'tl';
 	/** The bubble is in the operator's own `#smartico-chat-bubble` element: no drawer tab or dock bar, the round look. */
 	inline?: boolean;
+	/**
+	 * The bubble's offsets from `corner`, px, and whether the label hides it on this device (the chat then opens only
+	 * from links). A widget that draws the whole chat (the page script's holder is the whole page) places itself by them.
+	 */
+	place?: { x: number; y: number; hidden: boolean };
+	/** The page script takes the device for a phone: the chat window takes the whole screen. */
+	mobile?: boolean;
 }
 
 /** `window._smartico.chat`: opens and closes the chat window. The chat data methods are on `_smartico.api`. */
