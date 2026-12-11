@@ -6,6 +6,7 @@ import { SAWGetTemplatesResponse } from './MiniGames/SAWGetTemplatesResponse';
 import { SAWGetTemplatesRequest } from './MiniGames/SAWGetTemplatesRequest';
 import { IntUtils } from './IntUtils';
 import { ChatClient } from './Chat/ChatClient';
+import { ChatHistory } from './Chat/ChatHistory';
 import { ILogger } from './ILogger';
 import {
 	SAWDoAknowledgeRequest,
@@ -1772,6 +1773,17 @@ class SmarticoAPI {
 	public chatDispose(): void {
 		if (this.chatClient) this.chatClient.dispose();
 		this.chatClient = undefined;
+	}
+
+	/**
+	 * The player was identified again or logged out. A page that never used chat builds no client for it (every label
+	 * would get one on every identify); a logout still clears the private messages an earlier page kept.
+	 *
+	 * @hidden
+	 */
+	public chatReset(loggedOut: boolean): void {
+		if (this.chatClient) this.chatClient.reset(loggedOut);
+		else if (loggedOut) new ChatHistory().clear();
 	}
 
 	public async getRelatedItemsForGame(user_ext_id: string, related_game_id: string,): Promise<GetRelatedAchTourResponse> {

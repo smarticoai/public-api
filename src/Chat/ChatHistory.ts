@@ -4,7 +4,10 @@ type Page = { messages: ChatMessage[]; more: boolean };
 
 const DB = 'smartico-chat';
 const STORE = 'dm';
-/** Set when a message was kept: a page that never kept one does not open (and so create) the database to clear it. */
+/**
+ * The player whose messages are kept, set when one was kept: a page that never kept one does not open (and so create)
+ * the database to clear it, and a page of another player clears them before it reads or keeps any.
+ */
 const USED = 'smartico-chat-dm';
 /** Kept per private chat: the newest this many, none older than MAX_DAYS. */
 const MAX_ROWS = 1000;
@@ -12,12 +15,13 @@ const MAX_DAYS = 90;
 /** A room is trimmed at most once in this time: a trim reads every message the browser keeps of it. */
 const TRIM_MS = 60000;
 
-const used = (on?: boolean): boolean => {
+/** The owner in USED, `''` for none; `owner` sets it, `''` removes it. A storage that cannot be read counts as never used. */
+const used = (owner?: string): string => {
 	try {
-		if (on === undefined) return !!localStorage.getItem(USED);
-		on ? localStorage.setItem(USED, '1') : localStorage.removeItem(USED);
+		if (owner === undefined) return localStorage.getItem(USED) || '';
+		owner ? localStorage.setItem(USED, owner) : localStorage.removeItem(USED);
 	} catch (e) {}
-	return true;
+	return '';
 };
 
 /**
@@ -37,8 +41,23 @@ export class ChatHistory {
 	private mem = new Map<string, ChatMessage[]>();
 	/** `<owner>:<room>` → when it was last trimmed. */
 	private trimmed = new Map<string, number>();
+	private declare who: string;
+	private declare mine: Promise<void>;
 
 	constructor(private warn: (...args: any[]) => void = () => {}) {}
+
+	/**
+	 * The first use for a player: the messages an earlier page kept for another player (who left without a logout)
+	 * go before this one's are read or kept.
+	 */
+	private own(owner: string): Promise<void> {
+		if (owner !== this.who) {
+			const was = used();
+			this.who = owner;
+			this.mine = owner && was && was !== owner ? this.clear() : Promise.resolve();
+		}
+		return this.mine;
+	}
 
 	/** `owner`: the player the messages belong to (the player's public `uid`): a browser can serve several players. */
 	public async put(owner: string, list: ChatMessage[]): Promise<void> {
@@ -47,10 +66,11 @@ export class ChatHistory {
 			.filter((m) => m.id > 0)
 			.map(({ client_msg_id, pending, failed, ...m }) => ({ o: owner, r: m.room_id, i: m.id, m }));
 		if (!rows.length) return;
+		await this.own(owner);
 		const db = await this.open();
 		const old = Date.now() - MAX_DAYS * 86400000;
 		if (db) {
-			used(true);
+			used(owner);
 			await new Promise<void>((done) => {
 				try {
 					const tx = db.transaction(STORE, 'readwrite');
@@ -96,6 +116,7 @@ export class ChatHistory {
 
 	/** The newest `limit` messages of the room, or the ones right before the message `before`; oldest first. */
 	public async page(owner: string, roomId: number, before: number | undefined, limit: number): Promise<Page> {
+		await this.own(owner);
 		const db = await this.open();
 		// newest first, one more than asked: it says whether older ones exist
 		let found: ChatMessage[];
@@ -135,7 +156,7 @@ export class ChatHistory {
 		this.trimmed.clear();
 		// nothing was ever kept in this browser: no database to open, and none is made on every site at logout
 		if (!this.db && !used()) return;
-		used(false);
+		used('');
 		const db = await this.open();
 		if (db) {
 			await new Promise<void>((done) => {

@@ -180,12 +180,26 @@ export class ChatClient {
 		/** Private chats: the service keeps none of their messages, this browser does. */
 		private kept = new ChatHistory((...a: any[]) => log.warn(...a)),
 	) {
-		// an open stream keeps the page out of the back/forward cache: it ends when the page is left, and a page
-		// restored from the cache connects again through the ordinary retry after a stream end
-		if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', this.left);
+		this.hook('addEventListener');
+	}
+
+	/**
+	 * An open stream keeps the page out of the back/forward cache: it ends when the page is left, and a page restored
+	 * from the cache connects again through the ordinary retry after a stream end. A tab the browser froze in the
+	 * background can come back with a dead stream whose watchdog never ran: one that missed a ping is ended the same way.
+	 */
+	private hook(m: 'addEventListener' | 'removeEventListener'): void {
+		if (typeof document !== 'undefined' && document[m]) {
+			window[m]('pagehide', this.left);
+			document[m]('visibilitychange', this.seen);
+		}
 	}
 
 	private left = () => this.ac && this.ac.abort();
+	private seen = () =>
+		document.visibilityState === 'visible' && this.state === 'online' && Date.now() - this.heard > QUIET_MS / 2 && this.left();
+	/** When the stream last brought a byte. */
+	private heard = 0;
 
 	/**
 	 * The one place that says what happens after a stream ended. It reads only its arguments.
@@ -484,8 +498,7 @@ export class ChatClient {
 		this.close();
 		this.ep++;
 		this.sess = null;
-		this.reads.forEach((s) => clearTimeout(s.t));
-		if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('pagehide', this.left);
+		this.hook('removeEventListener');
 	}
 
 	/**
@@ -512,8 +525,6 @@ export class ChatClient {
 			this.token = this.who = this.me = null;
 			this.rooms.clear();
 			this.held.clear();
-			this.reads.forEach((s) => clearTimeout(s.t));
-			this.reads.clear();
 			this.tips.clear();
 			this.emitRooms();
 			// also after a logout on a page that never opened chat: messages kept by an earlier page are still there
@@ -682,6 +693,7 @@ export class ChatClient {
 		// a half-open socket after a sleep or a network change brings nothing and never ends: no byte in a while ends it
 		let dog: any;
 		const bark = () => {
+			this.heard = Date.now();
 			clearTimeout(dog);
 			dog = setTimeout(() => ac.abort(), QUIET_MS);
 		};
@@ -815,11 +827,13 @@ export class ChatClient {
 		if (this.upDone) this.upDone();
 	}
 
-	/** Closes the connection of a chat nobody watches. The store stays for a quick reopen. */
+	/** Closes the connection of a chat nobody watches. The store stays for a quick reopen; a read marker on its way goes. */
 	private shut(): void {
 		this.drop();
 		clearTimeout(this.idleT);
 		clearTimeout(this.renewT);
+		this.reads.forEach((s) => clearTimeout(s.t));
+		this.reads.clear();
 		this.focus = null;
 		if (this.upDone) this.upDone();
 		if (this.state !== 'idle') this.setState('idle');
@@ -840,7 +854,7 @@ export class ChatClient {
 
 	private async event(name: string, d: any): Promise<void> {
 		// every event, known or not, for the code that wants the raw stream
-		this.emit(this.onEvt, name, copy(d));
+		if (this.onEvt.size) this.emit(this.onEvt, name, copy(d));
 		const h = this.held.get(d.room_id);
 		switch (name) {
 			case 'hello':
@@ -866,7 +880,7 @@ export class ChatClient {
 			case 'msg': {
 				// a message of a room this tab does not know yet can only be of a private chat that has just started
 				const r = this.rooms.get(d.room_id);
-				if (r ? r.kind === 'dm' : d.room_id !== this.focus) await this.keep([d]);
+				if (r ? r.kind === 'dm' : d.room_id !== this.focus && this.features && this.features.dm) await this.keep([d]);
 				if (h) {
 					this.merge(h, [d]);
 					this.emitRoom(d.room_id);
@@ -1054,6 +1068,8 @@ export class ChatClient {
 		if (this.focus === id) this.focus = null;
 		this.emit(this.onRoom.get(id), this.view(id, ROOM_NOT_FOUND));
 		this.onRoom.delete(id);
+		// its subscribers may have been the stream's last readers
+		this.idle();
 		this.emitRooms();
 	}
 
@@ -1126,16 +1142,18 @@ export class ChatClient {
 		this.emitStatus();
 	}
 
+	// no copy is made for nobody: every stream event would pay for one
 	private emitStatus(): void {
-		this.emit(this.onStatus, this.status());
+		if (this.onStatus.size) this.emit(this.onStatus, this.status());
 	}
 
 	private emitRooms(): void {
-		this.emit(this.onRooms, this.list());
+		if (this.onRooms.size) this.emit(this.onRooms, this.list());
 	}
 
 	private emitRoom(id: number): void {
-		this.emit(this.onRoom.get(id), this.view(id));
+		const s = this.onRoom.get(id);
+		if (s && s.size) this.emit(s, this.view(id));
 	}
 
 	/** A callback is consumer code: an error in it must not break the chat. Each subscriber gets a copy of its own. */

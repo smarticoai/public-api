@@ -34,11 +34,11 @@ export enum ChatErrorCode {
 	TOO_LONG = 13,
 	/** The message has no text. */
 	EMPTY = 14,
-	/** The whole message was refused by a content filter. */
+	/** The whole message was refused by a content filter. Not sent by the service today: its filters mask words and store the message. */
 	FILTERED = 15,
 	/** The site reached its limit of rooms. */
 	ROOM_LIMIT = 16,
-	/** The signature of a keyed room is wrong or expired. */
+	/** The signature of a keyed room is wrong or expired. Not sent by the service today: it does not check `sig` yet. */
 	BAD_SIGNATURE = 17,
 	/** The feature is switched off for this site (rooms created from the page, private chats). */
 	NOT_ENABLED = 18,

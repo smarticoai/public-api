@@ -279,7 +279,7 @@ export class WSAPIChat extends WSAPIInbox {
 	 * | `RATE_LIMITED` | The player writes too fast. | Wait `retry_after_ms`, then allow a retry. |
 	 * | `TOO_LONG` | Longer than `limits.max_len`. | Show the limit. |
 	 * | `EMPTY` | No text. | Nothing. |
-	 * | `FILTERED` | The message was refused by a content filter. | Tell the player it was not sent. |
+	 * | `FILTERED` | The message was refused by a content filter (reserved: today the filters mask words and the message is stored). | Tell the player it was not sent. |
 	 * | `READ_ONLY` | The player can only read this room. | Show `err_message` in place of the composer. |
 	 * | `BANNED` | The player is banned in this room. | Show `err_message`, hide the messages. |
 	 * | `MUTED` | The player is muted in every room. | Show `err_message` and `me.muted_till`. |
@@ -412,7 +412,7 @@ export class WSAPIChat extends WSAPIInbox {
 	 * | `ROOM_NOT_FOUND` | No such room, or no room for that tournament / clan / raffle. |
 	 * | `NO_ACCESS` | The player may not see the room. |
 	 * | `ROOM_LIMIT` | The site reached its limit of rooms. |
-	 * | `BAD_SIGNATURE` | The signature of a keyed room is wrong or expired. |
+	 * | `BAD_SIGNATURE` | The signature of a keyed room is wrong or expired (reserved: `sig` is not checked yet). |
 	 * | `NOT_ENABLED` | Rooms created from the page, or private chats, are switched off for the site. |
 	 * | `BAD_REQUEST` | A field is missing or wrong; `err_message` names it. |
 	 *
@@ -702,6 +702,6 @@ export class WSAPIChat extends WSAPIInbox {
 
 	/** @hidden The player was identified again or logged out (`loggedOut`): the chat of another player must not stay. */
 	protected chatReset(loggedOut = false): void {
-		this.api.chat().reset(loggedOut);
+		this.api.chatReset(loggedOut);
 	}
 }
