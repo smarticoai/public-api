@@ -611,7 +611,7 @@ class SmarticoAPI {
 	}
 
 	public async getJackpotWinnersT(user_ext_id: string, limit: number = 20, offset: number = 0, jp_template_id: number): Promise<JackpotWinnerHistory[]> {
-		return GetJackpotWinnersResponseTransform((await this.getJackpotWinners(user_ext_id, limit, offset, jp_template_id)).winners);
+		return GetJackpotWinnersResponseTransform((await this.getJackpotWinners(user_ext_id, limit, offset, jp_template_id)).winners ?? []);
 	}
 
 	public async getJackpotWinStatsT(user_ext_id: string, limit: number = 20, offset: number = 0, jp_template_id: number): Promise<TGetJackpotWinStatsResponse> {
@@ -804,7 +804,7 @@ class SmarticoAPI {
 		if (IntUtils.isNotNull(limit) && IntUtils.isNotNull(offset) && limit > 50) {
 			limit = 50;
 		}
-		return SAWHistoryTransform((await this.getSawWinningHistory(user_ext_id, limit, offset, saw_template_id)).prizes);
+		return SAWHistoryTransform((await this.getSawWinningHistory(user_ext_id, limit, offset, saw_template_id)).prizes ?? []);
 	}
 
 	public async missionOptIn(user_ext_id: string, mission_id: number) {
@@ -896,7 +896,7 @@ class SmarticoAPI {
 	}
 
 	public async storeGetItemsT(user_ext_id: string): Promise<TStoreItem[]> {
-		return StoreItemTransform((await this.storeGetItems(user_ext_id)).items);
+		return StoreItemTransform((await this.storeGetItems(user_ext_id)).items ?? []);
 	}
 
 	public async storeGetCategories(user_ext_id: string, force_language?: string): Promise<GetCategoriesStoreResponse> {
@@ -905,7 +905,7 @@ class SmarticoAPI {
 	}
 
 	public async storeGetCategoriesT(user_ext_id: string): Promise<TStoreCategory[]> {
-		return StoreCategoryTransform((await this.storeGetCategories(user_ext_id)).categories);
+		return StoreCategoryTransform((await this.storeGetCategories(user_ext_id)).categories ?? []);
 	}
 
 	public async storeGetPurchasedItems(
@@ -929,7 +929,7 @@ class SmarticoAPI {
 		if (IntUtils.isNotNull(limit) && IntUtils.isNotNull(offset) && limit > 50) {
 			limit = 50;
 		}
-		return StoreItemPurchasedTransform((await this.storeGetPurchasedItems(user_ext_id, limit, offset)).items);
+		return StoreItemPurchasedTransform((await this.storeGetPurchasedItems(user_ext_id, limit, offset)).items ?? []);
 	}
 
 	public async missionsGetItems(user_ext_id: string, force_language?: string): Promise<GetAchievementMapResponse> {
@@ -979,7 +979,7 @@ class SmarticoAPI {
 	}
 
 	public async achGetCategoriesT(user_ext_id: string): Promise<TAchCategory[]> {
-		return AchCategoryTransform((await this.achGetCategories(user_ext_id)).categories);
+		return AchCategoryTransform((await this.achGetCategories(user_ext_id)).categories ?? []);
 	}
 
 	public async badgetsGetItems(user_ext_id: string, force_language?: string): Promise<GetAchievementMapResponse> {
@@ -1036,7 +1036,7 @@ class SmarticoAPI {
 	}
 
 	public async bonusesGetItemsT(user_ext_id: string): Promise<TBonus[]> {
-		return BonusItemsTransform((await this.bonusesGetItems(user_ext_id)).bonuses);
+		return BonusItemsTransform((await this.bonusesGetItems(user_ext_id)).bonuses ?? []);
 	}
 
 	public async badgetsGetItemsT(user_ext_id: string): Promise<TMissionOrBadge[]> {
@@ -1052,7 +1052,7 @@ class SmarticoAPI {
 	}
 
 	public async tournamentsGetLobbyT(user_ext_id: string): Promise<TTournament[]> {
-		return TournamentItemsTransform((await this.tournamentsGetLobby(user_ext_id)).tournaments);
+		return TournamentItemsTransform((await this.tournamentsGetLobby(user_ext_id)).tournaments ?? []);
 	}
 
 	public async clansGetList(user_ext_id: string, force_language?: string): Promise<GetClanListResponse> {
@@ -1397,7 +1397,7 @@ class SmarticoAPI {
 		const limit = to - from > 20 ? 20 : to - from;
 		const offset = from;
 
-		return InboxMessagesTransform((await this.getInboxMessages(user_ext_id, limit, offset, favoriteOnly, categoryId, read_status)).log);
+		return InboxMessagesTransform((await this.getInboxMessages(user_ext_id, limit, offset, favoriteOnly, categoryId, read_status)).log ?? []);
 	}
 
 	public async getInboxUnreadCountT(
@@ -1799,7 +1799,7 @@ class SmarticoAPI {
 	}
 
 	public async getRafflesT(user_ext_id: string): Promise<TRaffle[]> {
-		return raffleTransform((await this.getRaffles(user_ext_id)).items);
+		return raffleTransform((await this.getRaffles(user_ext_id)).items ?? []);
 	}
 
 	public async getRaffles(user_ext_id: string): Promise<GetRafflesResponse> {
