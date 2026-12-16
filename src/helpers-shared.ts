@@ -46,3 +46,4 @@ export * from './Clans';
 // The chat client is request-side: root only (index.ts).
 export * from './Chat/ChatErrorCode';
 export * from './Chat/ChatTypes';
+export * from './SupportChat/SupportChatTypes';

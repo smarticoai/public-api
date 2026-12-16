@@ -93,6 +93,7 @@
 			"src/Clans/JoinClanErrorCode.ts",
 			"src/Chat/ChatErrorCode.ts",
 			"src/Chat/ChatTypes.ts",
+			"src/SupportChat/SupportChatTypes.ts",
 			"src/Tournaments/GetClanTournamentPlayersResponse.ts",
 			"src/Avatars/AvatarDefinition.ts",
 			"src/Avatars/AvatarCustomized.ts",
