@@ -285,7 +285,9 @@ export interface TUserProfile {
 	/** AI-recommended sport bet amount for this user. Undefined when no
 	 * recommendation is currently available. */
 	core_recommended_sport_bet_amount?: number;
-	/** Display name of the user's current level (e.g. `"Silver"`); resolve the id via `getCurrentLevel()`. */
+	/** The current level's name as stored on the user's profile (e.g. `"Silver"`). It can differ from the name the widget
+	 * shows (a renamed or translated level): to show the level, take `name` from the `getLevels()` entry whose `id` is
+	 * `ach_level_current_id`, or from `getCurrentLevel()`. */
 	ach_level_current?: string;
 	/** `true` when the user is in the gamification A/B control group (gamification UI suppressed). */
 	ach_gamification_in_control_group?: boolean;

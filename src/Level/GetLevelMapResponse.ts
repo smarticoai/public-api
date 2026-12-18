@@ -23,10 +23,7 @@ export const GetLevelMapResponseTransform = (levels: GetLevelMapResponse): TLeve
 		ordinal_position: 0,
 	}));
 
-	const ordinalById = new Map<number, number>();
-	[...mapped]
-		.sort((a, b) => a.required_points - b.required_points)
-		.forEach((l, index) => ordinalById.set(l.id, index + 1));
-
-	return mapped.map((l) => ({ ...l, ordinal_position: ordinalById.get(l.id) }));
+	// the server sends the levels in no set order; the API promises them sorted by required_points
+	mapped.sort((a, b) => a.required_points - b.required_points).forEach((l, index) => (l.ordinal_position = index + 1));
+	return mapped;
 };
