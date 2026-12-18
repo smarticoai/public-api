@@ -311,8 +311,8 @@ export class WSAPIUser extends WSAPIBase {
 
 	/**
 	 * Returns the full level ladder configured for the current label —
-	 * one `TLevel` per active level, server-sorted by `required_points`
-	 * ASC (lowest first; `ordinal_position` is a 1-based index into the
+	 * one `TLevel` per active level, in the order the player climbs it
+	 * (lowest first; `ordinal_position` is a 1-based index into the
 	 * returned array). Use this to render a level map / progression
 	 * screen, or as a lookup table to resolve `ach_level_current_id` from
 	 * {@link getUserProfile} into a richer level object.
@@ -328,14 +328,14 @@ export class WSAPIUser extends WSAPIBase {
 	 * `visibility_points > ach_points_ever`).
 	 *
 	 * **Sort order**
-	 * The returned array is already sorted by `required_points` ASC, and
-	 * `ordinal_position` is a 1-based index into that same sort order —
-	 * client-side re-sorting is not required for the default rendering.
-	 * If your label uses sliding-window leveling logic
-	 * (see {@link getUserLevelExtraCounters}) and you want to sort by
-	 * a multi-criteria key (`required_points`, then
-	 * `required_level_counter_1`, then `required_level_counter_2`), do
-	 * that client-side.
+	 * The returned array is already sorted the way the default Smartico
+	 * widget shows the ladder: the first level, then `required_points`,
+	 * then `required_level_counter_1`, then `required_level_counter_2`
+	 * (an empty counter last), then the level id. On a points-only label
+	 * the counters are empty, so this is the `required_points` order.
+	 * `ordinal_position` is a 1-based index into that order — no
+	 * client-side sort is needed, also on labels with sliding-window
+	 * counters (see {@link getUserLevelExtraCounters}).
 	 *
 	 * **Cache TTL**: the SDK caches the response for 30 seconds. Cache
 	 * is fully cleared on login / logout. Operator-driven level edits
@@ -422,9 +422,11 @@ export class WSAPIUser extends WSAPIBase {
 	 * leveling logic (configured per brand): points-only (the default),
 	 * sliding-window with extra counters (uses
 	 * {@link getUserLevelExtraCounters}), or fully-manual operator
-	 * assignment. The `progress` percentage on this method assumes the
-	 * points-only model — it's not meaningful for manual-only labels
-	 * where level changes are operator-driven rather than points-driven.
+	 * assignment. `progress` is computed as the default Smartico widget
+	 * does: on a points-only label from `ach_points_ever`; on a label with
+	 * counters, points and each counter the next level raises share the
+	 * bar equally. It's not meaningful for manual-only labels where level
+	 * changes are operator-driven rather than points-driven.
 	 *
 	 * **Idempotency**: safe. Read-only. Repeated calls within the cache
 	 * window return a deep-cloned cached value without a network

@@ -325,7 +325,7 @@ export interface TUserProfile {
 
 /**
  * TLevel describes one level in the label's level ladder.
- * Returned by `_smartico.api.getLevels()` (already sorted by `required_points` ASC).
+ * Returned by `_smartico.api.getLevels()`, already sorted in the order the player climbs it, as the widget shows it: the first level, then `required_points`, then `required_level_counter_1`, then `required_level_counter_2` (an empty counter last).
  */
 export interface TLevel {
 	/** Stable ID of the level. */
@@ -351,7 +351,7 @@ export interface TLevel {
 	 * strings, so at runtime this is `any` despite the `string` type. */
 	custom_data: string;
 	/** 1-based position in the ladder (matches the order of the returned
-	 * array, which is sorted by `required_points` ASC). */
+	 * array: the order the player climbs it). */
 	ordinal_position: number;
 }
 
@@ -360,8 +360,9 @@ export interface TLevel {
  * Returned by `_smartico.api.getCurrentLevel()`.
  */
 export interface TLevelCurrent extends TLevel {
-	/** Progress to the next level as a 0–100 integer percentage. `100`
-	 * at the highest level. */
+	/** Progress to the next level as a 0–100 integer percentage, as the
+	 * default widget shows it (points, and on a label with counters the
+	 * counters too). `100` at the highest level. */
 	progress: number;
 }
 

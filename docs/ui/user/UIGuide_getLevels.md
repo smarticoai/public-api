@@ -3,7 +3,7 @@
 ## Overview
 
 - Returns the full level ladder for the label — one `TLevel` per
-active level, server-sorted by `required_points` ASC.
+active level, in the order the player climbs it.
 - Use as a lookup table to resolve `ach_level_current_id` from
 `[getUserProfile](../../api/classes/WSAPIUser.md#getuserprofile)`
 into a richer level object, or as the source for a level map UI.
@@ -16,11 +16,12 @@ The default Smartico UI renders levels as a **vertical grid** —
 2-column on mobile (`grid-boxes-2 levels`), responsive on desktop
 (`grid-boxes-levels`). No horizontal-scroll layout, no tabs.
 
-Items are already sorted by `required_points` ASC; `ordinal_position`
+Items are already sorted as the default widget shows them: the first
+level, then `required_points`, then `required_level_counter_1`, then
+`required_level_counter_2` (an empty counter last). `ordinal_position`
 is a 1-based index matching that sort. Render in the returned array
-order — no client-side sort needed unless your label uses
-sliding-window leveling (then sort secondary on
-`required_level_counter_1`, then `required_level_counter_2`).
+order — no client-side sort is needed, also with sliding-window
+leveling.
 
 ## Client-side filtering by `visibility_points`
 

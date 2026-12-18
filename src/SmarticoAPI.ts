@@ -1315,32 +1315,41 @@ class SmarticoAPI {
 		const userInfo = await this.getUserGamificationInfo(user_ext_id);
 		if (!levels || levels.length === 0) return null;
 
-		const sortedLevels = [...levels].sort((a, b) => a.required_points - b.required_points);
-
-		let currentLevelIndex = sortedLevels.findIndex((level) => level.id === userInfo.current_level);
+		// levelsGetT gives the ladder in the order the player climbs it
+		let currentLevelIndex = levels.findIndex((level) => level.id === userInfo.current_level);
 
 		if (currentLevelIndex === -1) {
 			const userPointsEver = userInfo.points_ever ?? 0;
-			currentLevelIndex = sortedLevels.findIndex((level, index) => {
-				const nextLevel = sortedLevels[index + 1];
+			currentLevelIndex = levels.findIndex((level, index) => {
+				const nextLevel = levels[index + 1];
 				return userPointsEver >= level.required_points && (!nextLevel || userPointsEver < nextLevel.required_points);
 			});
 			if (currentLevelIndex === -1) {
-				currentLevelIndex = sortedLevels.length - 1;
+				currentLevelIndex = levels.length - 1;
 			}
 		}
 
-		const currentLevel = sortedLevels[currentLevelIndex];
-		const nextLevel = sortedLevels[currentLevelIndex + 1];
-		const userPointsEver = userInfo.points_ever ?? 0;
-		const progress = nextLevel
-			? ((userPointsEver - currentLevel.required_points) / (nextLevel.required_points - currentLevel.required_points)) * 100
-			: 100;
+		const currentLevel = levels[currentLevelIndex];
+		const nextLevel = levels[currentLevelIndex + 1];
+		return { ...currentLevel, progress: nextLevel ? this.levelProgress(currentLevel, nextLevel, userInfo) : 100 };
+	}
 
-		return {
-			...currentLevel,
-			progress: Math.min(Math.max(progress, 0), 100),
-		};
+	// The widget's progress (ach Calculations.calculateLevelProgress). On a counter label (GAMIFICATION_LEVELS_LOGIC2)
+	// points and the two counters share the bar equally, each part counted only when the next level raises it.
+	private levelProgress(from: TLevel, to: TLevel, user: GetAchievementsUserInfoResponse): number {
+		const counters = String(this.tracker?.getLabelSetting(PublicLabelSettings.GAMIFICATION_LEVELS_LOGIC2)) === 'true';
+		const need = (l: TLevel) => [l.required_points, l.required_level_counter_1, l.required_level_counter_2];
+		const have = [user.points_ever, user.level_counter_1, user.level_counter_2];
+		const a = need(from);
+		const b = need(to);
+		const parts = (counters ? [0, 1, 2] : [0]).filter((i) => (b[i] || 0) - (a[i] || 0) > 0);
+		const share = 100 / parts.length;
+		let sum = 0;
+		for (const i of parts) {
+			const part = (((have[i] || 0) - (a[i] || 0)) * share) / (b[i] - (a[i] || 0));
+			sum += Math.min(Math.max(counters ? Math.round(part) : part, 0), share);
+		}
+		return Math.floor(sum);
 	}
 
 	public async customSectionsGet(user_ext_id: string, force_language?: string): Promise<GetCustomSectionsResponse> {
