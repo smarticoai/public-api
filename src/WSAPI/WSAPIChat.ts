@@ -4,6 +4,8 @@ import {
 	ChatMemberResult,
 	ChatMembersResult,
 	ChatOlderResult,
+	ChatPlayerResult,
+	ChatPlayerSource,
 	ChatReportReason,
 	ChatResult,
 	ChatRoom,
@@ -508,6 +510,43 @@ export class WSAPIChat extends WSAPIInbox {
 	}
 
 	/**
+	 * Returns another player shown in the gamification widget (a tournament's players, a clan's members, a clan's
+	 * players of a tournament, a raffle run's winners, a jackpot pot's winner), by the ids that place already has, for
+	 * a player card: the chat id, whether they are online and which actions the card may offer.
+	 *
+	 * @remarks
+	 * The service checks that the player is in that place; any other id answers `player: null`, as an unknown one does.
+	 * Show the card's picture and name from the row it was opened from; this answer carries none.
+	 *
+	 * The actions of the card: a private chat through the chat window (only when `can_dm`), {@link chatBlockUser} with
+	 * `player.uid` (only when `can_dm`; `blocked` is the current state) and {@link chatReportPlayer} (only when
+	 * `can_report`: the place has a chat room this player can read).
+	 *
+	 * **UI guidance**: see [UI Guide — `chatGetPlayer`](../../docs/ui/chat/UIGuide_chatGetPlayer.md).
+	 *
+	 * **Errors**: `NOT_ENABLED` where the card is not available yet, `CHAT_DISABLED`, `RATE_LIMITED`, `NETWORK`. Open
+	 * no card on any error.
+	 *
+	 * @param params         The place and the player.
+	 * @param params.source  The place the player was shown in, by its ids.
+	 * @param params.user_id The player's id in that place (`userId` / `user_id` of the row), as a string. Left out for
+	 *                       a `jackpot_pot`: its rows carry no id, and the pot has one winner.
+	 *
+	 * @returns Promise resolving to `{ err_code, player }`.
+	 *
+	 * @example
+	 * ```ts
+	 * const r = await window._smartico.api.chatGetPlayer({ source: { type: 'tournament', id: 812 }, user_id: String(row.userId) });
+	 * if (r.err_code === 0 && r.player) {
+	 *   console.log('[smartico] player card:', r.player.online ? 'online' : 'offline', r.player.can_report ? 'with Report' : 'no Report');
+	 * }
+	 * ```
+	 */
+	public chatGetPlayer({ source, user_id }: { source: ChatPlayerSource; user_id?: string }): Promise<ChatPlayerResult> {
+		return this.api.chat().getPlayer(source, user_id);
+	}
+
+	/**
 	 * Reports a message to the moderators of the site.
 	 *
 	 * @remarks
@@ -543,6 +582,45 @@ export class WSAPIChat extends WSAPIInbox {
 		comment?: string;
 	}): Promise<ChatResult> {
 		return this.api.chat().report(room_id, message_id, reason, comment);
+	}
+
+	/**
+	 * Reports a player to the moderators of the site, from a player card of {@link chatGetPlayer}.
+	 *
+	 * @remarks
+	 * Offer it only when the card's `can_report` is `true`. The report goes to the chat room of the place the player
+	 * was shown in (a tournament, a clan, a raffle), where the moderators see it. One report per player and room:
+	 * a second one is accepted and not stored again. It never mutes or blocks the player by itself.
+	 *
+	 * **Errors**: `BAD_REQUEST` when the reason is unknown or the comment too long; `NO_ACCESS` when the place has no
+	 * room this player can read or the player is not in that place; `NOT_ENABLED`, `RATE_LIMITED`, `NETWORK`.
+	 *
+	 * @param params         Who is reported and why.
+	 * @param params.source  The place the player was shown in, as for {@link chatGetPlayer}.
+	 * @param params.user_id The player's id in that place, as a string; left out for a `jackpot_pot`.
+	 * @param params.reason  `'spam'`, `'abuse'`, `'scam'` or `'other'`.
+	 * @param params.comment Optional text of the player, up to 500 characters.
+	 *
+	 * @returns Promise resolving to `{ err_code, err_message }`.
+	 *
+	 * @example
+	 * ```ts
+	 * const r = await window._smartico.api.chatReportPlayer({ source: { type: 'clan', id: 31 }, user_id: '4411', reason: 'abuse' });
+	 * console.log(r.err_code === 0 ? '[smartico] report sent — show "Thank you, the moderators will look at it"' : '[smartico] report failed, code ' + r.err_code);
+	 * ```
+	 */
+	public chatReportPlayer({
+		source,
+		user_id,
+		reason,
+		comment,
+	}: {
+		source: ChatPlayerSource;
+		user_id?: string;
+		reason: ChatReportReason;
+		comment?: string;
+	}): Promise<ChatResult> {
+		return this.api.chat().reportPlayer(source, user_id, reason, comment);
 	}
 
 	/**

@@ -11,6 +11,8 @@ import {
 	ChatMembersResult,
 	ChatMessage,
 	ChatOlderResult,
+	ChatPlayerResult,
+	ChatPlayerSource,
 	ChatReportReason,
 	ChatResult,
 	ChatRoom,
@@ -417,6 +419,13 @@ export class ChatClient {
 		return { ...x, member: x.member || null };
 	}
 
+	public async getPlayer(source: ChatPlayerSource, userId?: string): Promise<ChatPlayerResult> {
+		const g = await this.ready();
+		if (g) return no(g, { player: null });
+		const x = await this.call<ChatPlayerResult>('POST', '/players/resolve', { source, user_id: userId });
+		return { ...x, player: x.player || null };
+	}
+
 	/** The gate and the session, then the label's switch: `0` when a private chat call can be made. */
 	private async direct(): Promise<E> {
 		return (await this.ready()) || (this.features && this.features.dm ? OK : NOT_ENABLED);
@@ -472,6 +481,13 @@ export class ChatClient {
 		if (g) return no(g, {});
 		// no second try on a lost answer: a report has no id of its own, so the service would store it twice
 		return this.call('POST', '/messages/report', { room_id: roomId, message_id: messageId, reason, comment }, false, true);
+	}
+
+	public async reportPlayer(source: ChatPlayerSource, userId: string | undefined, reason: ChatReportReason, comment?: string): Promise<ChatResult> {
+		const g = await this.ready();
+		if (g) return no(g, {});
+		// sent once, as a message report: the service keeps one report per player and room, a lost answer is not repeated
+		return this.call('POST', '/players/report', { source, user_id: userId, reason, comment }, false, true);
 	}
 
 	public onEvent(cb: Fn): () => void {

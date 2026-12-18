@@ -243,6 +243,33 @@ export interface ChatMemberResult extends ChatResult {
 	member: ChatMember | null;
 }
 
+/**
+ * Where a player was shown in the gamification widget, by the ids that place already has: a tournament run, a clan, a
+ * clan's players of a tournament run, a raffle run's winners, a jackpot pot's winner.
+ */
+export type ChatPlayerSource =
+	| { type: 'tournament' | 'clan' | 'raffle' | 'jackpot_pot'; id: number }
+	| { type: 'clan_tournament'; id: number; clan_id: number };
+
+/** Another player, as the card of `chatGetPlayer` shows them. */
+export interface ChatPlayerCard {
+	/** The chat id of the player: for `chatBlockUser` and a private chat. */
+	uid: string;
+	online: boolean;
+	/** This player blocked them. */
+	blocked: boolean;
+	/** `chatReportPlayer` is accepted: the place has a chat room this player can read. */
+	can_report: boolean;
+	/** This player has private chats: Message and Block work. */
+	can_dm: boolean;
+}
+
+/** Answer of `chatGetPlayer`. */
+export interface ChatPlayerResult extends ChatResult {
+	/** Null when the player is not in that place. */
+	player: ChatPlayerCard | null;
+}
+
 /** Answer of `chatGetMembers`. */
 export interface ChatMembersResult extends ChatResult {
 	/** Online players first. */
